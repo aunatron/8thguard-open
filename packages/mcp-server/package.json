@@ -1,0 +1,45 @@
+{
+  "name": "@8thguard/mcp-server",
+  "version": "0.1.0",
+  "description": "Read-only, zero-dependency MCP server for offline Ed25519 Agent Evidence Receipt verification, Celo and Base EvidenceRegistry anchor inspection, and ERC-8021 attribution decoding.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./server.mjs",
+  "exports": {
+    ".": "./server.mjs",
+    "./bin": "./bin.mjs"
+  },
+  "bin": {
+    "8thguard-mcp": "./bin.mjs"
+  },
+  "files": [
+    "bin.mjs",
+    "server.mjs",
+    "lib/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "ed25519",
+    "verification",
+    "celo",
+    "base",
+    "erc-8021",
+    "8thguard"
+  ],
+  "homepage": "https://8thguard.com/verify#agent-receipts",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aunatron/8thguard-open.git",
+    "directory": "packages/mcp-server"
+  },
+  "scripts": {
+    "start": "node bin.mjs",
+    "test": "node --test mcp.test.mjs"
+  }
+}

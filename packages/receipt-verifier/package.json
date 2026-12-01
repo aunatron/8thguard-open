@@ -1,8 +1,37 @@
 {
   "name": "@8thguard/receipt-verifier",
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "description": "Zero-dependency offline canonical JSON and Ed25519 verifier for 8thGuard Agent Evidence Receipts.",
   "license": "Apache-2.0",
   "type": "module",
+  "main": "./index.mjs",
   "exports": "./index.mjs",
-  "scripts": {"test": "node --test verifier.test.mjs", "verify": "node cli.mjs"}
+  "bin": {
+    "8thguard-verify": "./cli.mjs"
+  },
+  "files": [
+    "index.mjs",
+    "cli.mjs",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "ed25519",
+    "verification",
+    "ai-agents",
+    "audit-receipts",
+    "8thguard"
+  ],
+  "homepage": "https://8thguard.com/verify#agent-receipts",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/aunatron/8thguard-open.git",
+    "directory": "packages/receipt-verifier"
+  },
+  "scripts": {
+    "test": "node --test verifier.test.mjs",
+    "verify": "node cli.mjs"
+  }
 }

@@ -1,10 +1,27 @@
 [project]
 name = "eighthguard-network-evidence"
-version = "0.1.1"
+version = "0.1.2"
 description = "Read-only EVM, Solana, Stellar, and ERC-3643 RWA observations with explicit coverage"
+readme = "README.md"
 license = { text = "Apache-2.0" }
-requires-python = ">=3.12,<3.13"
+authors = [{ name = "Aunatron Systems Limited", email = "kev@aunatron.com" }]
+keywords = ["web3", "ai-agents", "verification", "celo", "base", "erc-3643", "x402", "8thguard"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Security :: Cryptography",
+]
+requires-python = ">=3.12"
 dependencies = ["httpx>=0.28,<1", "base58>=2.1,<3", "stellar-sdk>=14,<15"]
+
+[project.urls]
+Homepage = "https://8thguard.com"
+Repository = "https://github.com/aunatron/8thguard-open"
+Issues = "https://github.com/aunatron/8thguard-open/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8,<9", "pytest-asyncio>=0.24,<2"]

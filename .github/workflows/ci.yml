@@ -16,9 +16,24 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-      - name: Run receipt verifier tests
+      - name: Run receipt verifier tests and verify npm package tarball
         working-directory: packages/receipt-verifier
-        run: node --test verifier.test.mjs
+        run: |
+          node --test verifier.test.mjs
+          npm pack --dry-run
+
+  mcp-server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run MCP server tests and verify npm package tarball
+        working-directory: packages/mcp-server
+        run: |
+          node --test mcp.test.mjs
+          npm pack --dry-run
 
   network-evidence:
     runs-on: ubuntu-latest

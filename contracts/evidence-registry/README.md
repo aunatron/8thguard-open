@@ -18,4 +18,15 @@ An explicitly authorised operator can set `REGISTRY_OPERATOR_PRIVATE_KEY` in the
 
 The private engine only reconciles supplied transaction hashes. Pin registry address, publisher and exact runtime SHA-256. It checks canonical transaction binding, the Anchored event, envelope hash, opaque reference, expiry and current contract state. Confirmation is explicitly RPC finalized or 12 canonical blocks; depth is not a promise of protocol finality. Recheck after reorganisation, lifecycle changes or provider failure. A failed or unknown check does not prove absence.
 
-`artifacts/standard-input.json` and the source digest support reproducible compilation. Licensed under the Apache License, Version 2.0 (see `LICENSE` in the repository root). This pilot contract anchors opaque receipt commitments only; no formal external security audit certification is implied by these open artifacts.
+`artifacts/standard-input.json` and the source digest support reproducible compilation. To submit source verification on Sourcify (and Celo Blockscout) for any deployed address, run:
+
+```
+node scripts/verify-sourcify.mjs --chain celo-mainnet --address 0x17ECfb9002d4C1f44FF7Ede4663b7Df10372733E
+node scripts/verify-sourcify.mjs --chain base-mainnet --address 0x17FdB57Bf78074753F896292f1e7f5fFAD8961b4
+```
+
+Live source-verified pilot deployments:
+- **Celo Mainnet (`42220`):** `0x17ECfb9002d4C1f44FF7Ede4663b7Df10372733E` (exact match verified on [Sourcify](https://repo.sourcify.dev/42220/0x17ECfb9002d4C1f44FF7Ede4663b7Df10372733E), [Celoscan](https://celoscan.io/address/0x17ECfb9002d4C1f44FF7Ede4663b7Df10372733E#code), and [Celo Blockscout](https://celo.blockscout.com/address/0x17ECfb9002d4C1f44FF7Ede4663b7Df10372733E))
+- **Base Mainnet (`8453`, ERC-8021 `bc_0em9m1ml`):** `0x17FdB57Bf78074753F896292f1e7f5fFAD8961b4` (exact match verified on [Sourcify](https://repo.sourcify.dev/8453/0x17FdB57Bf78074753F896292f1e7f5fFAD8961b4); explorer link: [Basescan](https://basescan.org/address/0x17FdB57Bf78074753F896292f1e7f5fFAD8961b4))
+
+Licensed under the Apache License, Version 2.0 (see `LICENSE` in the repository root). This pilot contract anchors opaque receipt commitments only; no formal external security audit certification is implied by these open artifacts.
