@@ -24,7 +24,23 @@ Public extraction of **8thGuard**'s standalone verification packages, read-only 
 
 ---
 
-## Quickstart (Runs 100% Offline in Under 2 Minutes)
+## Install Directly from npm & PyPI (`v0.2.0`)
+
+```bash
+# 1. Verify an exported Ed25519 Agent Evidence Receipt offline (zero npm dependencies, Node 20+)
+curl -s https://8thguard.com/.well-known/8thguard-receipt-keys.json -o keys.json
+npx @8thguard/receipt-verifier@0.2.0 --receipt ./receipt.json --keys ./keys.json
+
+# 2. Run the read-only MCP verification server over stdio (MCP Registry: io.github.aunatron/8thguard)
+npx -y @8thguard/mcp-server@0.2.0
+
+# 3. Install 14-network read-only Python observers & ERC-3643 RWA inspector (Python 3.12+)
+pip install eighthguard-network-evidence==0.2.0
+```
+
+---
+
+## Run Tests from Source (Runs 100% Offline in Under 2 Minutes)
 
 No private API keys, database credentials, or live RPC tokens are required to run the full automated test suite.
 
