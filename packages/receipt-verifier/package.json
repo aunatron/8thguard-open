@@ -1,17 +1,21 @@
 {
   "name": "@8thguard/receipt-verifier",
-  "version": "0.1.1",
-  "description": "Zero-dependency offline canonical JSON and Ed25519 verifier for 8thGuard Agent Evidence Receipts.",
+  "version": "0.2.0",
+  "description": "Zero-dependency offline strict canonical JSON, duplicate-key rejecting parser, and Ed25519 verifier for 8thGuard Agent Evidence Receipts.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./index.mjs",
-  "exports": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./vectors": "./vectors/receipt-canonical-vectors.json"
+  },
   "bin": {
     "8thguard-verify": "./cli.mjs"
   },
   "files": [
     "index.mjs",
     "cli.mjs",
+    "vectors/",
     "README.md"
   ],
   "engines": {
@@ -19,6 +23,8 @@
   },
   "keywords": [
     "ed25519",
+    "canonical-json",
+    "rfc8785",
     "verification",
     "ai-agents",
     "audit-receipts",

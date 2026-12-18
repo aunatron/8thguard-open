@@ -1,0 +1,67 @@
+{
+  "profile": "agent-evidence-receipt.1-strict-canonical",
+  "reference_now": "2026-12-01T12:00:00Z",
+  "expired_now": "2026-12-03T12:00:00Z",
+  "trusted_keys": {
+    "vector-test-key-2026": "qAQK5_5sAopHDOatIMvlw6PtBnA_hWc08rmjGJwU1fk"
+  },
+  "canonical_valid": [
+    {
+      "name": "sorted_keys_nested_and_integers",
+      "input": {
+        "b": 1,
+        "a": {
+          "z": true,
+          "m": [
+            0,
+            -42,
+            9007199254740991
+          ],
+          "n": null
+        }
+      },
+      "expected": "{\"a\":{\"m\":[0,-42,9007199254740991],\"n\":null,\"z\":true},\"b\":1}"
+    },
+    {
+      "name": "decimal_strings_and_utf8",
+      "input": {
+        "currency": "GHS",
+        "amount": "1250.50",
+        "city": "Accra · Café"
+      },
+      "expected": "{\"amount\":\"1250.50\",\"city\":\"Accra · Café\",\"currency\":\"GHS\"}"
+    }
+  ],
+  "canonical_reject_raw": [
+    {
+      "name": "python_float_one_point_zero",
+      "raw": "{\"n\":1.0}"
+    },
+    {
+      "name": "fractional_float",
+      "raw": "{\"n\":1.5}"
+    },
+    {
+      "name": "negative_zero",
+      "raw": "{\"n\":-0}"
+    },
+    {
+      "name": "duplicate_top_key",
+      "raw": "{\"a\":1,\"a\":2}"
+    },
+    {
+      "name": "duplicate_nested_key",
+      "raw": "{\"outer\":{\"x\":\"1\",\"x\":\"2\"}}"
+    }
+  ],
+  "signed_strict_receipt": {
+    "raw_json": "{\n  \"protected\": {\n    \"schema\": \"agent-evidence-receipt.1\",\n    \"algorithm\": \"Ed25519\",\n    \"key_id\": \"vector-test-key-2026\"\n  },\n  \"body\": {\n    \"receipt_id\": \"00000000-0000-4000-8000-000000000801\",\n    \"review_id\": \"00000000-0000-4000-8000-000000000101\",\n    \"sample\": true,\n    \"issued_at\": \"2026-12-01T10:00:00Z\",\n    \"expires_at\": \"2026-12-02T10:00:00Z\",\n    \"authority_version\": 2,\n    \"proposed_action\": {\n      \"agent_id\": \"treasury-agent-01\",\n      \"network\": \"base-mainnet\",\n      \"asset\": \"USDC\",\n      \"amount\": \"500.25\",\n      \"recipient\": \"0x000000000000000000000000000000000000dEaD\"\n    },\n    \"note\": \"Accra -> Zurich · Café 100%\",\n    \"advisory_only\": true\n  },\n  \"signature\": \"yY_QtYw-wKrIhfmZ5w-FYOpSP3cvbsTIHtbhwKvTANv06PirZps6LohgfWDWpVphAOID5GMmHAWdsByeJGovBQ\"\n}",
+    "expected_hash": "7db5119ed0248768604cb2f3ff7ced5c204553959d5c0f238434bdfdefdfcbc4",
+    "tampered_raw_json": "{\n  \"protected\": {\n    \"schema\": \"agent-evidence-receipt.1\",\n    \"algorithm\": \"Ed25519\",\n    \"key_id\": \"vector-test-key-2026\"\n  },\n  \"body\": {\n    \"receipt_id\": \"00000000-0000-4000-8000-000000000801\",\n    \"review_id\": \"00000000-0000-4000-8000-000000000101\",\n    \"sample\": true,\n    \"issued_at\": \"2026-12-01T10:00:00Z\",\n    \"expires_at\": \"2026-12-02T10:00:00Z\",\n    \"authority_version\": 2,\n    \"proposed_action\": {\n      \"agent_id\": \"treasury-agent-01\",\n      \"network\": \"base-mainnet\",\n      \"asset\": \"USDC\",\n      \"amount\": \"5000.25\",\n      \"recipient\": \"0x000000000000000000000000000000000000dEaD\"\n    },\n    \"note\": \"Accra -> Zurich · Café 100%\",\n    \"advisory_only\": true\n  },\n  \"signature\": \"yY_QtYw-wKrIhfmZ5w-FYOpSP3cvbsTIHtbhwKvTANv06PirZps6LohgfWDWpVphAOID5GMmHAWdsByeJGovBQ\"\n}",
+    "duplicate_key_raw_json": "{\n  \"protected\": {\n    \"schema\": \"agent-evidence-receipt.1\",\n    \"algorithm\": \"Ed25519\",\n    \"key_id\": \"vector-test-key-2026\"\n  },\n  \"body\": {\n    \"receipt_id\": \"00000000-0000-4000-8000-000000000801\",\n    \"review_id\": \"00000000-0000-4000-8000-000000000101\",\n    \"sample\": true,\n    \"issued_at\": \"2026-12-01T10:00:00Z\",\n    \"expires_at\": \"2026-12-02T10:00:00Z\",\n    \"authority_version\": 2,\n    \"proposed_action\": {\n      \"agent_id\": \"treasury-agent-01\",\n      \"network\": \"base-mainnet\",\n      \"asset\": \"USDC\",\n      \"amount\": \"500.25\",\n      \"amount\": \"5000.25\",\n      \"recipient\": \"0x000000000000000000000000000000000000dEaD\"\n    },\n    \"note\": \"Accra -> Zurich · Café 100%\",\n    \"advisory_only\": true\n  },\n  \"signature\": \"yY_QtYw-wKrIhfmZ5w-FYOpSP3cvbsTIHtbhwKvTANv06PirZps6LohgfWDWpVphAOID5GMmHAWdsByeJGovBQ\"\n}"
+  },
+  "signed_legacy_v1_float_receipt": {
+    "raw_json": "{\"body\":{\"expires_at\":\"2026-12-02T10:00:00Z\",\"issued_at\":\"2026-12-01T10:00:00Z\",\"legacy_metric\":1.0,\"receipt_id\":\"00000000-0000-4000-8000-000000000802\",\"sample\":true},\"protected\":{\"algorithm\":\"Ed25519\",\"key_id\":\"vector-test-key-2026\",\"schema\":\"agent-evidence-receipt.1\"},\"signature\":\"tEm3WTrWX3OLHMvTn9pRdRV7STd03dn68jk8TS1_A6CdkzaxHRbGHhg1bdJEq1DuZgvP9FkdIOFb0dr8Fga4AA\"}",
+    "expected_hash": "dd5f86a646506bd514700c97816d288c581885401b40b788ccb154edd40a8fe6"
+  }
+}

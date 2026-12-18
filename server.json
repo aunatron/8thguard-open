@@ -1,0 +1,23 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.aunatron/8thguard",
+  "title": "8thGuard Verification MCP Server",
+  "description": "Read-only Ed25519 receipt verification, Base/Celo EvidenceRegistry anchor checks, and USDC check terms.",
+  "version": "0.2.0",
+  "websiteUrl": "https://8thguard.com/verify#agent-receipts",
+  "repository": {
+    "url": "https://github.com/aunatron/8thguard-open",
+    "source": "github",
+    "subfolder": "packages/mcp-server"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@8thguard/mcp-server",
+      "version": "0.2.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

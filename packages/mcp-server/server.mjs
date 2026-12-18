@@ -1,17 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Aunatron Systems Limited
 import { createHash } from 'node:crypto';
-import { canonical, envelopeHash, verifyReceipt } from './lib/receipt.mjs';
+import { canonical, envelopeHash, parseStrictJson, verifyReceipt, verifyReceiptJson } from './lib/receipt.mjs';
 import { decodeBuilderCodeSuffix } from './lib/erc8021.mjs';
 
 export const SERVER_INFO = {
   name: '@8thguard/mcp-server',
-  version: '0.1.0',
+  version: '0.2.0',
 };
 
 const SUPPORTED_PROTOCOLS = ['2025-03-26', '2024-11-05'];
 const ENTRIES_SELECTOR = '0x267b6922'; // keccak256("entries(bytes32)")[0:4]
 const STATUS_LABELS = ['Missing', 'Active', 'Withdrawn', 'Superseded'];
+const WATCH_BASE_USDC_ENDPOINT = 'https://8thguard.com/api/payments/base-usdc';
 
 export const VERIFIED_REGISTRIES = {
   celo: {
@@ -46,6 +47,32 @@ export const TOOL_DEFINITIONS = [
         envelope: {
           type: 'object',
           description: 'Signed receipt object with exact top-level keys: protected, body, signature.',
+        },
+        trusted_keys: {
+          type: 'object',
+          description: 'Independently pinned map of key_id -> base64url-encoded 32-byte Ed25519 public key.',
+          additionalProperties: { type: 'string' },
+        },
+        now_iso: {
+          type: 'string',
+          description: 'Optional ISO-8601 reference timestamp with timezone for expiry evaluation.',
+        },
+      },
+    },
+  },
+  {
+    name: 'verify_agent_receipt_json',
+    description:
+      'Verify raw JSON text of an Ed25519 Agent Evidence Receipt offline with strict duplicate-key and floating-point parser enforcement before deserialization.',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['raw_json', 'trusted_keys'],
+      properties: {
+        raw_json: {
+          type: 'string',
+          description: 'Unparsed UTF-8 JSON string of the signed agent-evidence-receipt.1 envelope.',
         },
         trusted_keys: {
           type: 'object',
@@ -127,6 +154,17 @@ export const TOOL_DEFINITIONS = [
       },
     },
   },
+  {
+    name: 'get_watch_usdc_pricing',
+    description:
+      'Read-only lookup of live 8thGuard Watch self-serve Base Mainnet USDC check pricing (including Quick Agent Check at 0.80 USDC) and current service terms hash before creating an invoice.',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {},
+    },
+  },
 ];
 
 function isPrivateOrDisallowedHost(hostname) {
@@ -186,6 +224,15 @@ function decodeEntryResult(resultHex) {
   };
 }
 
+function parseRefDate(nowIso, defaultNow) {
+  if (nowIso === undefined) return defaultNow();
+  const parsed = Date.parse(nowIso);
+  if (!Number.isFinite(parsed) || !/(?:Z|[+-]\d\d:\d\d)$/.test(String(nowIso))) {
+    throw new Error('now_iso must be a timezone-aware ISO-8601 timestamp');
+  }
+  return new Date(parsed);
+}
+
 export function createMcpServer({ fetchImpl = globalThis.fetch, now = () => new Date(), timeoutMs = 10000 } = {}) {
   async function runTool(name, args) {
     const input = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
@@ -194,20 +241,33 @@ export function createMcpServer({ fetchImpl = globalThis.fetch, now = () => new 
       if (!input.envelope || !input.trusted_keys) {
         throw new Error('Both envelope and trusted_keys are required');
       }
-      let refDate = now();
-      if (input.now_iso !== undefined) {
-        const parsed = Date.parse(input.now_iso);
-        if (!Number.isFinite(parsed) || !/(?:Z|[+-]\d\d:\d\d)$/.test(String(input.now_iso))) {
-          throw new Error('now_iso must be a timezone-aware ISO-8601 timestamp');
-        }
-        refDate = new Date(parsed);
-      }
+      const refDate = parseRefDate(input.now_iso, now);
       const res = verifyReceipt(input.envelope, input.trusted_keys, { now: refDate });
       return {
         ...res,
         envelope_hash: res.integrity ? envelopeHash(input.envelope) : null,
         boundary_note:
           'Offline Ed25519 verification checks cryptographic integrity, pinned publisher key, and declared validity window only. Live revocation status remains unknown without checking the live service or onchain registry.',
+      };
+    }
+
+    if (name === 'verify_agent_receipt_json') {
+      if (typeof input.raw_json !== 'string' || !input.trusted_keys) {
+        throw new Error('Both raw_json string and trusted_keys are required');
+      }
+      const refDate = parseRefDate(input.now_iso, now);
+      let duplicateRejected = false;
+      try {
+        parseStrictJson(input.raw_json, { allowLegacyFloats: true });
+      } catch {
+        duplicateRejected = true;
+      }
+      const res = verifyReceiptJson(input.raw_json, input.trusted_keys, { now: refDate });
+      return {
+        ...res,
+        strict_parse_rejected: duplicateRejected,
+        boundary_note:
+          'Strict JSON verification rejects duplicate keys and malformed tokens before signature verification, and always keeps offline integrity separate from live revocation status (unknown offline).',
       };
     }
 
@@ -230,6 +290,37 @@ export function createMcpServer({ fetchImpl = globalThis.fetch, now = () => new 
     if (name === 'decode_erc8021_suffix') {
       if (typeof input.calldata !== 'string') throw new Error('calldata hex string is required');
       return decodeBuilderCodeSuffix(input.calldata);
+    }
+
+    if (name === 'get_watch_usdc_pricing') {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const resp = await fetchImpl(WATCH_BASE_USDC_ENDPOINT, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        return {
+          endpoint: WATCH_BASE_USDC_ENDPOINT,
+          fetched: true,
+          ...data,
+          boundary_note:
+            'Read-only pricing and service terms lookup. 8thGuard never holds custody or private keys; caller wallet retains 100% signing authority.',
+        };
+      } catch (err) {
+        return {
+          endpoint: WATCH_BASE_USDC_ENDPOINT,
+          fetched: false,
+          status: 'unknown',
+          error: err.name === 'AbortError' ? 'Pricing request timed out' : err.message,
+          boundary_note: 'Endpoint unreachable; availability and current service terms remain explicitly unknown.',
+        };
+      } finally {
+        clearTimeout(timer);
+      }
     }
 
     if (name === 'verify_onchain_anchor') {

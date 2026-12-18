@@ -1,10 +1,38 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: Apache-2.0
+// Copyright 2026 Aunatron Systems Limited
 import {readFile} from 'node:fs/promises';
-import {verifyReceipt,envelopeHash} from './index.mjs';
-const [receiptFile,trustFile]=process.argv.slice(2);
-if(!receiptFile||!trustFile)throw new Error('Usage: node cli.mjs receipt.json independently-pinned-keys.json');
-const read=async path=>{const data=await readFile(path);if(data.length>60000)throw new Error('File exceeds limit');return JSON.parse(data);};
-const receipt=await read(receiptFile),trust=await read(trustFile);
-const result=verifyReceipt(receipt,trust);
-console.log(JSON.stringify({...result,envelope_hash:result.integrity?envelopeHash(receipt):null}));
-if(!result.integrity||result.expired)process.exitCode=1;
+import {parseStrictJson, verifyReceiptJson} from './index.mjs';
+
+const args = process.argv.slice(2);
+let receiptFile = null;
+let trustFile = null;
+for (let i = 0; i < args.length; i += 1) {
+  if (args[i] === '--receipt' && args[i + 1]) {
+    receiptFile = args[i + 1];
+    i += 1;
+  } else if (args[i] === '--keys' && args[i + 1]) {
+    trustFile = args[i + 1];
+    i += 1;
+  } else if (!args[i].startsWith('-') && !receiptFile) {
+    receiptFile = args[i];
+  } else if (!args[i].startsWith('-') && !trustFile) {
+    trustFile = args[i];
+  }
+}
+
+if (!receiptFile || !trustFile) {
+  throw new Error('Usage: 8thguard-verify <receipt.json> <independently-pinned-keys.json> (or --receipt <file> --keys <file>)');
+}
+
+const readText = async (path) => {
+  const data = await readFile(path);
+  if (data.length > 60000) throw new Error('File exceeds limit');
+  return data.toString('utf8');
+};
+
+const receiptRaw = await readText(receiptFile);
+const trust = parseStrictJson(await readText(trustFile));
+const result = verifyReceiptJson(receiptRaw, trust);
+console.log(JSON.stringify(result));
+if (!result.integrity || result.expired) process.exitCode = 1;

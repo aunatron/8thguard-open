@@ -11,6 +11,10 @@ on:
         description: "Publish eighthguard-network-evidence to PyPI"
         type: boolean
         default: false
+      publish_mcp_registry:
+        description: "Publish server.json to the Official MCP Registry (registry.modelcontextprotocol.io)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -51,3 +55,9 @@ jobs:
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           packages-dir: packages/network-evidence/dist
+      - name: Publish server.json to Official MCP Registry (when enabled)
+        if: ${{ inputs.publish_mcp_registry }}
+        run: |
+          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_amd64.tar.gz" | tar xz mcp-publisher
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish

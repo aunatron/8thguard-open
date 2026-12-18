@@ -3,11 +3,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createMcpServer, TOOL_DEFINITIONS, validatePublicHttpsRpc } from './server.mjs';
-import { canonical as upstreamCanonical, envelopeHash as upstreamHash, verifyReceipt as upstreamVerify } from '../receipt-verifier/index.mjs';
+import {
+  canonical as upstreamCanonical,
+  envelopeHash as upstreamHash,
+  verifyReceipt as upstreamVerify,
+  verifyReceiptJson as upstreamVerifyJson,
+} from '../receipt-verifier/index.mjs';
 import { decodeBuilderCodeSuffix as upstreamDecodeErc8021, appendBuilderCodeSuffix } from '../../contracts/evidence-registry/scripts/erc8021.mjs';
+
+const vectors = JSON.parse(
+  readFileSync(new URL('../receipt-verifier/vectors/receipt-canonical-vectors.json', import.meta.url), 'utf8'),
+);
 
 function makeSignedReceipt() {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -53,7 +63,7 @@ test('initialize, ping, and tools/list return read-only MCP contract', async () 
   }
 });
 
-test('verify_agent_receipt matches upstream verifier and catches 1-byte tampering', async () => {
+test('verify_agent_receipt and verify_agent_receipt_json match upstream verifier and reject duplicate keys', async () => {
   const { envelope, trustedKeys } = makeSignedReceipt();
   const refNow = new Date('2026-12-01T12:00:00Z');
   const srv = createMcpServer({ now: () => refNow });
@@ -76,17 +86,27 @@ test('verify_agent_receipt matches upstream verifier and catches 1-byte tamperin
   assert.equal(okData.envelope_hash, upstreamHash(envelope));
   assert.equal(okData.integrity, upstream.integrity);
 
-  // Tamper 500 -> 5000
-  const tampered = structuredClone(envelope);
-  tampered.body.amount_usdc = '5000';
-  const badResp = await srv.handleMessage({
+  // Strict raw JSON verification against shared vectors (including duplicate-key rejection)
+  const strict = vectors.signed_strict_receipt;
+  const rawOk = await srv.handleMessage({
     jsonrpc: '2.0',
-    id: 5,
+    id: 40,
     method: 'tools/call',
-    params: { name: 'verify_agent_receipt', arguments: { envelope: tampered, trusted_keys: trustedKeys, now_iso: '2026-12-01T12:00:00Z' } },
+    params: { name: 'verify_agent_receipt_json', arguments: { raw_json: strict.raw_json, trusted_keys: vectors.trusted_keys, now_iso: vectors.reference_now } },
   });
-  assert.equal(badResp.result.structuredContent.integrity, false);
-  assert.equal(badResp.result.structuredContent.envelope_hash, null);
+  assert.equal(rawOk.result.structuredContent.integrity, true);
+  assert.equal(rawOk.result.structuredContent.strict_parse_rejected, false);
+  assert.equal(rawOk.result.structuredContent.envelope_hash, upstreamVerifyJson(strict.raw_json, vectors.trusted_keys, { now: new Date(vectors.reference_now) }).envelope_hash);
+
+  const dupBad = await srv.handleMessage({
+    jsonrpc: '2.0',
+    id: 41,
+    method: 'tools/call',
+    params: { name: 'verify_agent_receipt_json', arguments: { raw_json: strict.duplicate_key_raw_json, trusted_keys: vectors.trusted_keys, now_iso: vectors.reference_now } },
+  });
+  assert.equal(dupBad.result.structuredContent.integrity, false);
+  assert.equal(dupBad.result.structuredContent.strict_parse_rejected, true);
+  assert.equal(dupBad.result.structuredContent.envelope_hash, null);
 });
 
 test('hash_evidence_envelope and decode_erc8021_suffix match upstream byte-for-byte', async () => {
@@ -109,6 +129,39 @@ test('hash_evidence_envelope and decode_erc8021_suffix match upstream byte-for-b
     params: { name: 'decode_erc8021_suffix', arguments: { calldata } },
   });
   assert.deepEqual(d.result.structuredContent, upstreamDecodeErc8021(calldata));
+});
+
+test('get_watch_usdc_pricing returns 0.80 USDC agent check pricing and fails closed on network error', async () => {
+  const mockPricing = {
+    enabled: true,
+    chain_id: 8453,
+    token: 'USDC',
+    decimals: 6,
+    prices: [{ item: 'quick_agent_check', name: 'Quick Agent Check', amount: '800000' }],
+  };
+  const srv = createMcpServer({
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => mockPricing }),
+  });
+  const ok = await srv.handleMessage({
+    jsonrpc: '2.0',
+    id: 10,
+    method: 'tools/call',
+    params: { name: 'get_watch_usdc_pricing', arguments: {} },
+  });
+  assert.equal(ok.result.structuredContent.fetched, true);
+  assert.equal(ok.result.structuredContent.prices[0].amount, '800000');
+
+  const offlineSrv = createMcpServer({
+    fetchImpl: async () => { throw new Error('offline'); },
+  });
+  const bad = await offlineSrv.handleMessage({
+    jsonrpc: '2.0',
+    id: 11,
+    method: 'tools/call',
+    params: { name: 'get_watch_usdc_pricing', arguments: {} },
+  });
+  assert.equal(bad.result.structuredContent.fetched, false);
+  assert.equal(bad.result.structuredContent.status, 'unknown');
 });
 
 test('verify_onchain_anchor decodes Active entry, fails closed on RPC error, and blocks SSRF URLs', async () => {
@@ -149,7 +202,6 @@ test('verify_onchain_anchor decodes Active entry, fails closed on RPC error, and
   assert.equal(data.digest_matches, true);
   assert.equal(data.publisher, '0xdd087033a869249eac276567768977da91608d2f');
 
-  // Offline / failed RPC must return explicit unknown
   const failingSrv = createMcpServer({
     fetchImpl: async () => { throw new Error('network unreachable'); },
   });
@@ -168,7 +220,6 @@ test('verify_onchain_anchor decodes Active entry, fails closed on RPC error, and
   assert.equal(failRes.result.structuredContent.rpc_checked, false);
   assert.equal(failRes.result.structuredContent.status, 'unknown');
 
-  // SSRF / non-HTTPS validation
   assert.throws(() => validatePublicHttpsRpc('http://mainnet.base.org'));
   assert.throws(() => validatePublicHttpsRpc('https://127.0.0.1:8545'));
   assert.throws(() => validatePublicHttpsRpc('https://169.254.169.254/latest'));
@@ -195,5 +246,5 @@ test('stdio subprocess bin.mjs responds cleanly to initialize and tools/list', a
   await new Promise((resolve) => child.on('close', resolve));
   assert.equal(lines.length, 2);
   assert.equal(lines[0].result.serverInfo.name, '@8thguard/mcp-server');
-  assert.equal(lines[1].result.tools.length, 4);
+  assert.equal(lines[1].result.tools.length, 6);
 });

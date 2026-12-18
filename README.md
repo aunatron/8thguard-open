@@ -12,15 +12,15 @@ Public extraction of **8thGuard**'s standalone verification packages, read-only 
 
 ---
 
-## Packages Included (`v0.1.2`)
+## Packages Included (`v0.2.0`)
 
-| Path | License | What It Does |
-| :--- | :--- | :--- |
-| `packages/receipt-verifier` | `Apache-2.0` | Zero-dependency Node 24 / Web Crypto verifier (`@8thguard/receipt-verifier`) for canonical JSON `Ed25519` Agent Evidence Receipts, keeping content integrity, expiry, live revocation, and coverage strictly separate. |
-| `packages/mcp-server` | `Apache-2.0` | Zero-dependency, read-only Model Context Protocol server (`@8thguard/mcp-server`) exposing offline `Ed25519` receipt verification, canonical envelope hashing, read-only Celo/Base `EvidenceRegistry` anchor inspection, and `ERC-8021` suffix decoding over stdio. |
-| `packages/network-evidence` | `Apache-2.0` | Bounded, read-only Python transaction observers (`eighthguard-network-evidence`) across 14 network configurations (Ethereum, Base, Arbitrum, Optimism, Polygon, Avalanche C-Chain, Celo, BNB Chain, XDC Mainnet/Apothem, Solana Mainnet/Devnet, Stellar Mainnet/Testnet) with explicit unknowns, exact decimal strings, a read-only `ERC-3643` RWA preflight inspector (`inspect_erc3643` + `examples/erc3643_rwa_inspect.py`), and `examples/vet402_join_verify.py` for HTTP 402 settled-4xx reconciliation. |
-| `contracts/evidence-registry` | `Apache-2.0` | Solidity `0.8.36` opaque SHA-256 receipt commitment and expiry registry with two-step ownership transfer, Sourcify/Blockscout verification CLI, local Anvil tests, and live source-verified deployments on Celo Mainnet (`0x17ECfb9002d4C1f44FF7Ede4663b7Df10372733E`) and Base Mainnet (`0x17FdB57Bf78074753F896292f1e7f5fFAD8961b4`). |
-| `benchmarks/field-notes` | `CC-BY-4.0` | Synthetic, privacy-safe cross-market failure fixtures (split-rail finality divergence, Solana wallet authority vs. SPL ATA mapping, OWASP ASI06 shared-origin illusion, and ERC-3643 RWA freeze/eligibility gaps). |
+| Path | Package / Registry | License | What It Does |
+| :--- | :--- | :--- | :--- |
+| `packages/receipt-verifier` | `@8thguard/receipt-verifier` (npm) | `Apache-2.0` | Zero-dependency Node 20+ / Web Crypto strict canonical JSON parser (rejecting duplicate keys and float drift) and `Ed25519` verifier for Agent Evidence Receipts, keeping content integrity, expiry, live revocation, and coverage strictly separate. |
+| `packages/mcp-server` | `@8thguard/mcp-server` (npm & MCP Registry `io.github.aunatron/8thguard`) | `Apache-2.0` | Zero-dependency, read-only Model Context Protocol server exposing offline `Ed25519` receipt verification, duplicate-key JSON receipt checking, canonical envelope hashing, read-only Celo/Base `EvidenceRegistry` anchor inspection, `ERC-8021` suffix decoding, and Base Mainnet USDC check pricing lookup (`0.80 USDC` Quick Agent Check) over stdio. |
+| `packages/network-evidence` | `eighthguard-network-evidence` (PyPI) | `Apache-2.0` | Bounded, read-only Python transaction observers across 14 network configurations (Ethereum, Base, Arbitrum, Optimism, Polygon, Avalanche C-Chain, Celo, BNB Chain, XDC Mainnet/Apothem, Solana Mainnet/Devnet, Stellar Mainnet/Testnet) with explicit unknowns, exact decimal strings, a read-only `ERC-3643` RWA preflight inspector (`inspect_erc3643` + `examples/erc3643_rwa_inspect.py`), and `examples/vet402_join_verify.py` for HTTP 402 settled-4xx reconciliation. |
+| `contracts/evidence-registry` | Solidity `0.8.36` | `Apache-2.0` | Opaque SHA-256 receipt commitment and expiry registry with two-step ownership transfer, Sourcify/Blockscout verification CLI, local Anvil tests, and live source-verified deployments on Celo Mainnet (`0x17ECfb9002d4C1f44FF7Ede4663b7Df10372733E`) and Base Mainnet (`0x17FdB57Bf78074753F896292f1e7f5fFAD8961b4`). |
+| `benchmarks/field-notes` | `FN-001` to `FN-004` | `CC-BY-4.0` | Synthetic, privacy-safe cross-market failure fixtures (split-rail finality divergence, Solana wallet authority vs. SPL ATA mapping, OWASP ASI06 shared-origin illusion, and ERC-3643 RWA freeze/eligibility gaps). |
 
 ---
 
