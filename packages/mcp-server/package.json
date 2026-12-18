@@ -11,7 +11,7 @@
     "./bin": "./bin.mjs"
   },
   "bin": {
-    "8thguard-mcp": "./bin.mjs"
+    "8thguard-mcp": "bin.mjs"
   },
   "files": [
     "bin.mjs",
@@ -38,7 +38,7 @@
   "homepage": "https://8thguard.com/verify#agent-receipts",
   "repository": {
     "type": "git",
-    "url": "https://github.com/aunatron/8thguard-open.git",
+    "url": "git+https://github.com/aunatron/8thguard-open.git",
     "directory": "packages/mcp-server"
   },
   "scripts": {

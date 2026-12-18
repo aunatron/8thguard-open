@@ -10,7 +10,7 @@
     "./vectors": "./vectors/receipt-canonical-vectors.json"
   },
   "bin": {
-    "8thguard-verify": "./cli.mjs"
+    "8thguard-verify": "cli.mjs"
   },
   "files": [
     "index.mjs",
@@ -33,7 +33,7 @@
   "homepage": "https://8thguard.com/verify#agent-receipts",
   "repository": {
     "type": "git",
-    "url": "https://github.com/aunatron/8thguard-open.git",
+    "url": "git+https://github.com/aunatron/8thguard-open.git",
     "directory": "packages/receipt-verifier"
   },
   "scripts": {
