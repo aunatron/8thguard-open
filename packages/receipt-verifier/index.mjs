@@ -3,6 +3,12 @@
 import {createHash, createPublicKey, verify as verifySignature} from 'node:crypto';
 
 const domain = Buffer.from('8thGuard Agent Evidence Receipt v1\0');
+const watchDomain = Buffer.from('8thGuard Watch Evidence Receipt v1\0');
+const SCHEMA_DOMAINS = {
+  'agent-evidence-receipt.1': domain,
+  'watch-evidence-receipt.1': watchDomain,
+};
+const DEFAULT_ALLOWED_SCHEMAS = ['agent-evidence-receipt.1', 'watch-evidence-receipt.1'];
 const MAX_ENVELOPE_BYTES = 60000;
 const MAX_NESTING_DEPTH = 20;
 const KEY_ID_RE = /^[A-Za-z0-9_.-]{1,80}$/;
@@ -177,6 +183,14 @@ export function envelopeHash(envelope) {
   return createHash('sha256').update(canonical(envelope)).digest('hex');
 }
 
+export function watchSubjectCommitment(chain, value, salt) {
+  if (typeof chain !== 'string' || typeof value !== 'string' || typeof salt !== 'string' || !/^[0-9a-f]{32}$/.test(salt)) {
+    throw new Error('Invalid Watch subject commitment inputs');
+  }
+  const normalized = chain === 'none' || chain.startsWith('evm:') ? value.trim().toLowerCase() : value.trim();
+  return createHash('sha256').update(`watch-subject.1:${chain}:${normalized}:${salt}`, 'utf8').digest('hex');
+}
+
 function decode(value, length) {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]+$/.test(value)) throw new Error('Invalid encoding');
   const bytes = Buffer.from(value, 'base64url');
@@ -184,8 +198,9 @@ function decode(value, length) {
   return bytes;
 }
 
-function verifyInternal(envelope, trustedKeys, {now = new Date(), legacyTokens = null} = {}) {
+function verifyInternal(envelope, trustedKeys, {now = new Date(), legacyTokens = null, allowedSchemas = DEFAULT_ALLOWED_SCHEMAS} = {}) {
   const result = {
+    schema: null,
     integrity: false,
     trusted_publisher: false,
     expired: null,
@@ -196,14 +211,6 @@ function verifyInternal(envelope, trustedKeys, {now = new Date(), legacyTokens =
   try {
     if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope)) throw new Error('Invalid envelope');
     if (Object.keys(envelope).sort().join(',') !== 'body,protected,signature') throw new Error('Invalid envelope');
-    const useLegacy = Boolean(legacyTokens && legacyTokens.size > 0);
-    let serializedEnvelope;
-    try {
-      serializedEnvelope = useLegacy ? canonicalLegacyV1(envelope, legacyTokens) : canonical(envelope);
-    } catch {
-      serializedEnvelope = canonicalLegacyV1(envelope, legacyTokens);
-    }
-    if (Buffer.byteLength(serializedEnvelope, 'utf8') > MAX_ENVELOPE_BYTES) throw new Error('Invalid envelope');
     const {protected: header, body} = envelope;
     if (!header || typeof header !== 'object' || Array.isArray(header) || !body || typeof body !== 'object' || Array.isArray(body)) {
       throw new Error('Invalid envelope');
@@ -211,12 +218,28 @@ function verifyInternal(envelope, trustedKeys, {now = new Date(), legacyTokens =
     if (
       Object.keys(header).sort().join(',') !== 'algorithm,key_id,schema'
       || header.algorithm !== 'Ed25519'
-      || header.schema !== 'agent-evidence-receipt.1'
+      || typeof header.schema !== 'string'
+      || !Object.hasOwn(SCHEMA_DOMAINS, header.schema)
+      || !Array.isArray(allowedSchemas)
+      || !allowedSchemas.includes(header.schema)
       || typeof header.key_id !== 'string'
       || !KEY_ID_RE.test(header.key_id)
     ) {
       throw new Error('Unsupported receipt');
     }
+    result.schema = header.schema;
+    const useLegacy = Boolean(legacyTokens && legacyTokens.size > 0);
+    if (useLegacy && header.schema !== 'agent-evidence-receipt.1') {
+      throw new Error('Floating-point numbers are not permitted in strict canonical receipts');
+    }
+    let serializedEnvelope;
+    try {
+      serializedEnvelope = useLegacy ? canonicalLegacyV1(envelope, legacyTokens) : canonical(envelope);
+    } catch {
+      if (header.schema !== 'agent-evidence-receipt.1') throw new Error('Invalid canonical envelope');
+      serializedEnvelope = canonicalLegacyV1(envelope, legacyTokens);
+    }
+    if (Buffer.byteLength(serializedEnvelope, 'utf8') > MAX_ENVELOPE_BYTES) throw new Error('Invalid envelope');
     if (!trustedKeys || typeof trustedKeys !== 'object' || !Object.hasOwn(trustedKeys, header.key_id)) {
       throw new Error('Publisher not independently pinned');
     }
@@ -235,10 +258,12 @@ function verifyInternal(envelope, trustedKeys, {now = new Date(), legacyTokens =
       try {
         signingCanonical = canonical(signingObj);
       } catch {
+        if (header.schema !== 'agent-evidence-receipt.1') throw new Error('Invalid canonical signing input');
         signingCanonical = canonicalLegacyV1(signingObj, legacyTokens);
       }
     }
-    if (!verifySignature(null, Buffer.concat([domain, Buffer.from(signingCanonical, 'utf8')]), key, decode(envelope.signature, 64))) {
+    const schemaDomain = SCHEMA_DOMAINS[header.schema];
+    if (!verifySignature(null, Buffer.concat([schemaDomain, Buffer.from(signingCanonical, 'utf8')]), key, decode(envelope.signature, 64))) {
       throw new Error('Invalid signature');
     }
     const issued = Date.parse(body.issued_at);
@@ -255,14 +280,14 @@ function verifyInternal(envelope, trustedKeys, {now = new Date(), legacyTokens =
   return result;
 }
 
-export function verifyReceipt(envelope, trustedKeys, {now = new Date()} = {}) {
-  return verifyInternal(envelope, trustedKeys, {now});
+export function verifyReceipt(envelope, trustedKeys, {now = new Date(), allowedSchemas = DEFAULT_ALLOWED_SCHEMAS} = {}) {
+  return verifyInternal(envelope, trustedKeys, {now, allowedSchemas});
 }
 
-export function verifyReceiptJson(rawJson, trustedKeys, {now = new Date()} = {}) {
+export function verifyReceiptJson(rawJson, trustedKeys, {now = new Date(), allowedSchemas = DEFAULT_ALLOWED_SCHEMAS} = {}) {
   try {
     const {value, legacyNumberTokens} = parseStrictJson(rawJson, {allowLegacyFloats: true});
-    const res = verifyInternal(value, trustedKeys, {now, legacyTokens: legacyNumberTokens});
+    const res = verifyInternal(value, trustedKeys, {now, legacyTokens: legacyNumberTokens, allowedSchemas});
     const hash = res.integrity
       ? createHash('sha256').update(
           legacyNumberTokens.size > 0 ? canonicalLegacyV1(value, legacyNumberTokens) : canonical(value),
@@ -272,6 +297,7 @@ export function verifyReceiptJson(rawJson, trustedKeys, {now = new Date()} = {})
     return {...res, envelope_hash: hash};
   } catch {
     return {
+      schema: null,
       integrity: false,
       trusted_publisher: false,
       expired: null,

@@ -57,14 +57,20 @@ def _decode_abi_uint256_str(raw: Any) -> str | None:
 
 async def _safe_eth_call(
     evidence: ChainEvidence, network: Network, target: str, data: str
-) -> tuple[bool, Any]:
+) -> tuple[str, Any]:
     try:
         res = await evidence.rpc(
             network, "eth_call", [{"to": target, "data": data}, "latest"]
         )
-        return True, res
-    except (ObservationError, httpx.HTTPError, ValueError, TypeError, TimeoutError):
-        return False, None
+        return "ok", res
+    except (httpx.HTTPError, TimeoutError):
+        return "transport_error", None
+    except ObservationError as exc:
+        if str(exc) in {"source unavailable", "source response exceeds limit"} or exc.__cause__ is not None:
+            return "transport_error", None
+        return "reverted", None
+    except (ValueError, TypeError):
+        return "reverted", None
 
 
 async def inspect_erc3643(
@@ -162,39 +168,41 @@ async def inspect_erc3643(
     unknowns: list[str] = []
     risk_indicators: list[str] = []
 
-    ok_paused, raw_paused = await _safe_eth_call(
+    st_paused, raw_paused = await _safe_eth_call(
         evidence, network, token, ERC3643_SELECTORS["paused"]
     )
-    paused = _decode_abi_bool(raw_paused) if ok_paused else None
+    paused = _decode_abi_bool(raw_paused) if st_paused == "ok" else None
     if paused is None:
         unknowns.append("paused_unavailable")
     elif paused:
         risk_indicators.append("token_paused")
 
-    ok_ir, raw_ir = await _safe_eth_call(
+    st_ir, raw_ir = await _safe_eth_call(
         evidence, network, token, ERC3643_SELECTORS["identityRegistry"]
     )
-    identity_registry = _decode_abi_address(raw_ir) if ok_ir else None
+    identity_registry = _decode_abi_address(raw_ir) if st_ir == "ok" else None
     if identity_registry is None:
         unknowns.append("identity_registry_unavailable")
-        risk_indicators.append("missing_erc3643_identity_registry")
+        if st_ir != "transport_error":
+            risk_indicators.append("missing_erc3643_identity_registry")
     elif identity_registry == ZERO_ADDRESS:
         risk_indicators.append("zero_address_identity_registry")
 
-    ok_comp, raw_comp = await _safe_eth_call(
+    st_comp, raw_comp = await _safe_eth_call(
         evidence, network, token, ERC3643_SELECTORS["compliance"]
     )
-    compliance = _decode_abi_address(raw_comp) if ok_comp else None
+    compliance = _decode_abi_address(raw_comp) if st_comp == "ok" else None
     if compliance is None:
         unknowns.append("compliance_module_unavailable")
-        risk_indicators.append("missing_erc3643_compliance_module")
+        if st_comp != "transport_error":
+            risk_indicators.append("missing_erc3643_compliance_module")
     elif compliance == ZERO_ADDRESS:
         risk_indicators.append("zero_address_compliance_module")
 
-    ok_oid, raw_oid = await _safe_eth_call(
+    st_oid, raw_oid = await _safe_eth_call(
         evidence, network, token, ERC3643_SELECTORS["onchainID"]
     )
-    onchain_id = _decode_abi_address(raw_oid) if ok_oid else None
+    onchain_id = _decode_abi_address(raw_oid) if st_oid == "ok" else None
     if onchain_id is None:
         unknowns.append("onchain_id_unavailable")
 
@@ -214,25 +222,25 @@ async def inspect_erc3643(
 
     holder_checks: dict[str, Any] = {}
     if holder is not None:
-        ok_frozen, raw_frozen = await _safe_eth_call(
+        st_frozen, raw_frozen = await _safe_eth_call(
             evidence,
             network,
             token,
             _encode_address_call(ERC3643_SELECTORS["isFrozen"], holder),
         )
-        holder_frozen = _decode_abi_bool(raw_frozen) if ok_frozen else None
+        holder_frozen = _decode_abi_bool(raw_frozen) if st_frozen == "ok" else None
         if holder_frozen is None:
             unknowns.append("holder_freeze_status_unavailable")
         elif holder_frozen:
             risk_indicators.append("holder_frozen")
 
-        ok_ftok, raw_ftok = await _safe_eth_call(
+        st_ftok, raw_ftok = await _safe_eth_call(
             evidence,
             network,
             token,
             _encode_address_call(ERC3643_SELECTORS["getFrozenTokens"], holder),
         )
-        frozen_tokens = _decode_abi_uint256_str(raw_ftok) if ok_ftok else None
+        frozen_tokens = _decode_abi_uint256_str(raw_ftok) if st_ftok == "ok" else None
         if frozen_tokens is None:
             unknowns.append("holder_frozen_tokens_unavailable")
         elif int(frozen_tokens) > 0:
@@ -240,13 +248,13 @@ async def inspect_erc3643(
 
         holder_verified: bool | None = None
         if identity_registry and identity_registry != ZERO_ADDRESS:
-            ok_ver, raw_ver = await _safe_eth_call(
+            st_ver, raw_ver = await _safe_eth_call(
                 evidence,
                 network,
                 identity_registry,
                 _encode_address_call(ERC3643_SELECTORS["isVerified"], holder),
             )
-            holder_verified = _decode_abi_bool(raw_ver) if ok_ver else None
+            holder_verified = _decode_abi_bool(raw_ver) if st_ver == "ok" else None
             if holder_verified is None:
                 unknowns.append("holder_eligibility_unavailable")
             elif not holder_verified:

@@ -1,8 +1,8 @@
 {
   "name": "@8thguard/mcp-server",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "mcpName": "io.github.aunatron/8thguard",
-  "description": "Read-only, zero-dependency MCP server for offline Ed25519 Agent Evidence Receipt verification (with duplicate-key rejection), Celo and Base EvidenceRegistry anchor inspection, ERC-8021 decoding, and Base USDC check pricing lookup.",
+  "description": "Read-only, zero-dependency MCP server for offline Ed25519 Watch and Agent Evidence Receipt verification (with duplicate-key rejection), Celo and Base EvidenceRegistry bytecode-pinned anchor inspection, ERC-8021 decoding, and Base USDC check pricing lookup.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./server.mjs",

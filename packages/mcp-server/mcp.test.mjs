@@ -173,13 +173,30 @@ test('verify_onchain_anchor decodes Active entry, fails closed on RPC error, and
   const zero = '0'.repeat(64);
   const mockResult = '0x' + digest + publisher + validUntil + anchoredAt + statusActive + zero;
 
+  const artifact = JSON.parse(
+    readFileSync(
+      new URL('../../contracts/evidence-registry/artifacts/EvidenceRegistry.json', import.meta.url),
+      'utf8',
+    ),
+  );
+  const runtimeHex = artifact.deployedBytecode;
+
   const srv = createMcpServer({
     now: () => new Date(1795860000 * 1000),
-    fetchImpl: async () => ({
-      ok: true,
-      status: 200,
-      json: async () => ({ jsonrpc: '2.0', id: 1, result: mockResult }),
-    }),
+    fetchImpl: async (_url, init) => {
+      const req = JSON.parse(init.body);
+      if (req.method === 'eth_chainId') {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result: '0x2105' }) };
+      }
+      if (req.method === 'eth_getCode') {
+        return { ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result: runtimeHex }) };
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result: mockResult }),
+      };
+    },
   });
 
   const res = await srv.handleMessage({
@@ -197,10 +214,35 @@ test('verify_onchain_anchor decodes Active entry, fails closed on RPC error, and
   });
   const data = res.result.structuredContent;
   assert.equal(data.rpc_checked, true);
+  assert.equal(data.bytecode_verified, true);
+  assert.equal(data.publisher_matches, true);
   assert.equal(data.status, 'Active');
   assert.equal(data.expired, false);
   assert.equal(data.digest_matches, true);
   assert.equal(data.publisher, '0xdd087033a869249eac276567768977da91608d2f');
+
+  // Mismatched bytecode on pinned registry fails closed
+  const tamperedBytecodeSrv = createMcpServer({
+    fetchImpl: async (_url, init) => {
+      const req = JSON.parse(init.body);
+      const val = req.method === 'eth_chainId' ? '0x2105' : req.method === 'eth_getCode' ? '0x60006000' : mockResult;
+      return { ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result: val }) };
+    },
+  });
+  const tamperedRes = await tamperedBytecodeSrv.handleMessage({
+    jsonrpc: '2.0',
+    id: 81,
+    method: 'tools/call',
+    params: {
+      name: 'verify_onchain_anchor',
+      arguments: {
+        network: 'base',
+        receipt_ref: '0x0f8df45d046490bcc600a353b56d69435bf024910c377be3acf3628c992fb55d',
+      },
+    },
+  });
+  assert.equal(tamperedRes.result.structuredContent.rpc_checked, false);
+  assert.equal(tamperedRes.result.structuredContent.status, 'unknown');
 
   const failingSrv = createMcpServer({
     fetchImpl: async () => { throw new Error('network unreachable'); },

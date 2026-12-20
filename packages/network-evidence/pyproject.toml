@@ -1,6 +1,6 @@
 [project]
 name = "eighthguard-network-evidence"
-version = "0.2.0"
+version = "0.2.1"
 description = "Read-only EVM, Solana, Stellar, and ERC-3643 RWA observations with explicit coverage"
 readme = "README.md"
 license = { text = "Apache-2.0" }

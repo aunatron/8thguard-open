@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync, sign} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {canonical, parseStrictJson, verifyReceipt, verifyReceiptJson} from './index.mjs';
+import {canonical, parseStrictJson, verifyReceipt, verifyReceiptJson, watchSubjectCommitment} from './index.mjs';
 
 const vectors = JSON.parse(
   readFileSync(new URL('./vectors/receipt-canonical-vectors.json', import.meta.url), 'utf8'),
@@ -65,4 +65,41 @@ test('shared cross-language canonical vectors, duplicate-key rejection, and lega
   assert.equal(legacyRes.integrity, true);
   assert.equal(legacyRes.trusted_publisher, true);
   assert.equal(legacyRes.envelope_hash, legacy.expected_hash);
+});
+
+test('verifies watch-evidence-receipt.1 and rejects cross-schema substitution', () => {
+  const {privateKey, publicKey} = generateKeyPairSync('ed25519');
+  const trust = {watch1: publicKey.export({format: 'der', type: 'spki'}).subarray(-32).toString('base64url')};
+  const salt = '0123456789abcdef0123456789abcdef';
+  const protectedHeader = {schema: 'watch-evidence-receipt.1', algorithm: 'Ed25519', key_id: 'watch1'};
+  const body = {
+    advisory_only: true,
+    confidence: 'available',
+    contract: '1.0',
+    expires_at: '2026-12-20T13:00:00Z',
+    issued_at: '2026-12-20T12:00:00Z',
+    network: 'evm:8453',
+    report_id: '8G-W-2026-00001-A',
+    response_hash: 'a'.repeat(64),
+    sample: false,
+    subject_commitment: watchSubjectCommitment('evm:8453', '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', salt),
+    subject_kind: 'address',
+    subject_salt: salt,
+  };
+  const envelope = {
+    protected: protectedHeader,
+    body,
+    signature: sign(
+      null,
+      Buffer.concat([Buffer.from('8thGuard Watch Evidence Receipt v1\0'), Buffer.from(canonical({protected: protectedHeader, body}))]),
+      privateKey,
+    ).toString('base64url'),
+  };
+  const now = new Date('2026-12-20T12:15:00Z');
+  const verified = verifyReceipt(envelope, trust, {now});
+  assert.equal(verified.integrity, true);
+  assert.equal(verified.schema, 'watch-evidence-receipt.1');
+  assert.equal(verifyReceipt(envelope, trust, {now, allowedSchemas: ['agent-evidence-receipt.1']}).integrity, false);
+  const spoofed = {...envelope, protected: {...protectedHeader, schema: 'agent-evidence-receipt.1'}};
+  assert.equal(verifyReceipt(spoofed, trust, {now}).integrity, false);
 });

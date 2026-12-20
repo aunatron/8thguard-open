@@ -149,6 +149,24 @@ async def test_plain_erc20_reverts_preserve_explicit_unknowns():
     assert "holder_eligibility_unknown_no_identity_registry" in res["unknowns"]
 
 
+async def test_rpc_transport_outage_records_unknowns_without_false_missing_registry_indicators():
+    def transport(request: httpx.Request) -> httpx.Response:
+        call = json.loads(request.content)
+        if call["method"] == "eth_chainId":
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": "0x2105"})
+        if call["method"] == "eth_getCode":
+            return httpx.Response(200, json={"jsonrpc": "2.0", "id": 1, "result": "0x60806040"})
+        return httpx.Response(503)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(transport)) as client:
+        res = await inspect_erc3643(ChainEvidence(client), "base-mainnet", TOKEN, holder_address=HOLDER)
+    assert res["erc3643_detected"] is False
+    assert "identity_registry_unavailable" in res["unknowns"]
+    assert "compliance_module_unavailable" in res["unknowns"]
+    assert "missing_erc3643_identity_registry" not in res["risk_indicators"]
+    assert "missing_erc3643_compliance_module" not in res["risk_indicators"]
+
+
 async def test_wrong_chain_id_and_non_contract_fail_safely():
     wrong_chain = await run_inspect(
         "base-mainnet", TOKEN, healthy_erc3643_handler("0x1"), holder=HOLDER

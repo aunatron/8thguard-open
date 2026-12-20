@@ -6,19 +6,35 @@ import { decodeBuilderCodeSuffix } from './lib/erc8021.mjs';
 
 export const SERVER_INFO = {
   name: '@8thguard/mcp-server',
-  version: '0.2.0',
+  version: '0.2.1',
 };
 
 const SUPPORTED_PROTOCOLS = ['2025-03-26', '2024-11-05'];
 const ENTRIES_SELECTOR = '0x267b6922'; // keccak256("entries(bytes32)")[0:4]
 const STATUS_LABELS = ['Missing', 'Active', 'Withdrawn', 'Superseded'];
 const WATCH_BASE_USDC_ENDPOINT = 'https://8thguard.com/api/payments/base-usdc';
+const MAX_JSON_RESPONSE_BYTES = 65536;
+const PINNED_PUBLISHER = '0xdd087033a869249eac276567768977da91608d2f';
+const PINNED_RUNTIME_SHA256 = 'fd8a21316a8a14052e0cafc5589496eddbb8938b735e0d7029d17037eb868bd1';
+
+async function readBoundedJson(resp, maxBytes = MAX_JSON_RESPONSE_BYTES) {
+  if (typeof resp.text === 'function') {
+    const raw = await resp.text();
+    if (Buffer.byteLength(raw, 'utf8') > maxBytes) {
+      throw new Error('Response exceeded bounded byte limit');
+    }
+    return JSON.parse(raw);
+  }
+  return resp.json();
+}
 
 export const VERIFIED_REGISTRIES = {
   celo: {
     network: 'celo-mainnet',
     chain_id: 42220,
     registry: '0x17ECfb9002d4C1f44FF7Ede4663b7Df10372733E',
+    expected_publisher: PINNED_PUBLISHER,
+    runtime_sha256: PINNED_RUNTIME_SHA256,
     rpc_url: 'https://forno.celo.org',
     sourcify_url: 'https://repo.sourcify.dev/42220/0x17ECfb9002d4C1f44FF7Ede4663b7Df10372733E',
     explorer_url: 'https://celoscan.io/address/0x17ECfb9002d4C1f44FF7Ede4663b7Df10372733E#code',
@@ -27,6 +43,8 @@ export const VERIFIED_REGISTRIES = {
     network: 'base-mainnet',
     chain_id: 8453,
     registry: '0x17FdB57Bf78074753F896292f1e7f5fFAD8961b4',
+    expected_publisher: PINNED_PUBLISHER,
+    runtime_sha256: PINNED_RUNTIME_SHA256,
     rpc_url: 'https://mainnet.base.org',
     sourcify_url: 'https://repo.sourcify.dev/8453/0x17FdB57Bf78074753F896292f1e7f5fFAD8961b4',
     explorer_url: 'https://basescan.org/address/0x17FdB57Bf78074753F896292f1e7f5fFAD8961b4',
@@ -302,7 +320,7 @@ export function createMcpServer({ fetchImpl = globalThis.fetch, now = () => new 
           signal: controller.signal,
         });
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-        const data = await resp.json();
+        const data = await readBoundedJson(resp);
         return {
           endpoint: WATCH_BASE_USDC_ENDPOINT,
           fetched: true,
@@ -336,48 +354,74 @@ export function createMcpServer({ fetchImpl = globalThis.fetch, now = () => new 
 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
-      try {
+      const isPinnedRegistry = registry.toLowerCase() === defaults.registry.toLowerCase();
+      const rpcCall = async (method, params) => {
         const resp = await fetchImpl(rpcUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 1,
-            method: 'eth_call',
-            params: [{ to: registry, data: ENTRIES_SELECTOR + receiptRef.slice(2) }, 'latest'],
-          }),
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
         });
         if (!resp.ok) throw new Error(`RPC HTTP ${resp.status}`);
-        const json = await resp.json();
+        const json = await readBoundedJson(resp);
         if (json.error || typeof json.result !== 'string') {
-          throw new Error(json.error?.message || 'RPC call returned no result');
+          throw new Error(json.error?.message || `RPC ${method} returned no result`);
         }
-        const entry = decodeEntryResult(json.result);
+        return json.result;
+      };
+      try {
+        const [chainHex, codeHex, entriesHex] = await Promise.all([
+          rpcCall('eth_chainId', []),
+          rpcCall('eth_getCode', [registry, 'latest']),
+          rpcCall('eth_call', [{ to: registry, data: ENTRIES_SELECTOR + receiptRef.slice(2) }, 'latest']),
+        ]);
+        const actualChainId = Number.parseInt(chainHex, 16);
+        if (!Number.isSafeInteger(actualChainId) || actualChainId !== defaults.chain_id) {
+          throw new Error('RPC chain ID mismatch');
+        }
+        const cleanCode = codeHex.startsWith('0x') ? codeHex.slice(2) : codeHex;
+        if (!cleanCode || cleanCode.replace(/0/g, '') === '') {
+          throw new Error('No contract bytecode at registry address');
+        }
+        const actualCodeSha = createHash('sha256').update(Buffer.from(cleanCode, 'hex')).digest('hex');
+        const bytecodeVerified = actualCodeSha === defaults.runtime_sha256;
+        if (isPinnedRegistry && !bytecodeVerified) {
+          throw new Error('Registry runtime bytecode SHA-256 mismatch');
+        }
+        const entry = decodeEntryResult(entriesHex);
         const nowSec = Math.floor(now().getTime() / 1000);
         const expired = entry.status === 'Missing' ? null : entry.valid_until <= nowSec;
         const digestMatches = expectedDigest === null ? null : entry.digest === expectedDigest;
+        const publisherMatches = entry.status === 'Missing'
+          ? null
+          : entry.publisher.toLowerCase() === defaults.expected_publisher.toLowerCase();
         return {
           network: defaults.network,
           chain_id: defaults.chain_id,
           registry_address: registry,
+          expected_publisher: defaults.expected_publisher,
           receipt_ref: receiptRef,
           rpc_checked: true,
+          bytecode_verified: bytecodeVerified,
           ...entry,
+          publisher_matches: publisherMatches,
           expired,
           digest_matches: digestMatches,
           boundary_note:
-            'Read-only onchain observation only. An Active onchain entry does not guarantee absence of off-chain service withdrawal or protocol reorg.',
-          sourcify_url: registry.toLowerCase() === defaults.registry.toLowerCase() ? defaults.sourcify_url : null,
+            'Read-only onchain observation only. An Active onchain entry does not guarantee absence of off-chain service withdrawal or protocol reorg, and historical commitments with expired=true are no longer within their initial validity window.',
+          sourcify_url: isPinnedRegistry ? defaults.sourcify_url : null,
         };
       } catch (err) {
         return {
           network: defaults.network,
           chain_id: defaults.chain_id,
           registry_address: registry,
+          expected_publisher: defaults.expected_publisher,
           receipt_ref: receiptRef,
           rpc_checked: false,
+          bytecode_verified: false,
           status: 'unknown',
+          publisher_matches: null,
           expired: null,
           digest_matches: null,
           error: err.name === 'AbortError' ? 'RPC request timed out' : err.message,
