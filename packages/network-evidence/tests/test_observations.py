@@ -31,6 +31,7 @@ def xdc_values():
         "eth_chainId": "0x33",
         "eth_getTransactionByHash": {
             "hash": TX,
+            "blockNumber": "0x10",
             "blockHash": BLOCK,
             "value": hex(2 * 10**18),
             "from": SENDER,
@@ -139,6 +140,7 @@ async def test_erc20_historical_decimals_and_base_units():
             "logIndex": "0x0",
             "transactionHash": TX,
             "blockHash": BLOCK,
+            "blockNumber": "0x10",
             "removed": False,
         }
     ]
@@ -156,6 +158,17 @@ async def test_erc20_historical_decimals_and_base_units():
     result = await observed("xdc-apothem", TX, xdc_handler(values))
     assert result["transfers"][0]["amount"] is None
     assert result["transfers"][0]["base_units"] == "1500000"
+    log = values["eth_getTransactionReceipt"]["logs"][0]
+    log.pop("blockNumber")
+    assert not (await observed("xdc-apothem", TX, xdc_handler(values)))["transfers"]
+    log["blockNumber"] = "0x11"
+    assert not (await observed("xdc-apothem", TX, xdc_handler(values)))["transfers"]
+    log["blockNumber"] = "0x10"
+    values["eth_getTransactionByHash"]["blockNumber"] = "0x11"
+    assert not (await observed("xdc-apothem", TX, xdc_handler(values)))["transfers"]
+    values["eth_getTransactionByHash"]["blockNumber"] = "0x10"
+    log["topics"][1] = "0x" + "ff" * 12 + SENDER[2:]
+    assert not (await observed("xdc-apothem", TX, xdc_handler(values)))["transfers"]
 
 
 async def test_reorg_and_mismatched_receipt_fail_closed():
@@ -370,3 +383,17 @@ def test_integer_precision_without_float_rounding():
     )
     with pytest.raises(ValueError):
         decimal_amount(True, 6)
+
+
+@pytest.mark.parametrize("fault", ["absent_height", "future_block", "conflicting_finalized_hash"])
+async def test_incomplete_or_contradictory_block_identity_is_unknown(fault):
+    values = xdc_values()
+    if fault == "absent_height":
+        values["eth_getTransactionByHash"].pop("blockNumber")
+    elif fault == "future_block":
+        values["eth_blockNumber"] = "0xf"
+    else:
+        values["eth_getBlockByNumber"] = {"number": "0x10", "hash": "0x" + "dd" * 32}
+    result = await observed("xdc-apothem", TX, xdc_handler(values))
+    assert result["outcome"] == result["confirmation"] == "unknown"
+    assert result["transfers"] == [] and result["coverage"] == "partial"

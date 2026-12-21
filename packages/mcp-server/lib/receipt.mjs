@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Aunatron Systems Limited
-// Kept byte-for-byte compatible with packages/receipt-verifier/index.mjs (verified by mcp.test.mjs).
 import {createHash, createPublicKey, verify as verifySignature} from 'node:crypto';
 
 const domain = Buffer.from('8thGuard Agent Evidence Receipt v1\0');
@@ -16,6 +15,11 @@ const KEY_ID_RE = /^[A-Za-z0-9_.-]{1,80}$/;
 const ASCII_KEY_RE = /^[\x20-\x7e]+$/;
 const LONE_SURROGATE_RE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
 
+/**
+ * Zero-dependency RFC 8259 JSON parser that rejects duplicate object keys at every nesting level.
+ * Strict mode rejects floating-point tokens (`1.0`, `1.5`, `1e2`, `-0`) outright; `allowLegacyFloats`
+ * preserves pre-fix v1 Python float tokens only for backward verification of historical v1 receipts.
+ */
 export function parseStrictJson(raw, {maxBytes = MAX_ENVELOPE_BYTES, allowLegacyFloats = false} = {}) {
   if (typeof raw !== 'string') throw new Error('JSON input must be a string');
   if (Buffer.byteLength(raw, 'utf8') > maxBytes) throw new Error('JSON input exceeds size limit');
@@ -216,14 +220,16 @@ function verifyInternal(envelope, trustedKeys, {now = new Date(), legacyTokens =
       || header.algorithm !== 'Ed25519'
       || typeof header.schema !== 'string'
       || !Object.hasOwn(SCHEMA_DOMAINS, header.schema)
-      || !Array.isArray(allowedSchemas)
-      || !allowedSchemas.includes(header.schema)
       || typeof header.key_id !== 'string'
       || !KEY_ID_RE.test(header.key_id)
     ) {
       throw new Error('Unsupported receipt');
     }
     result.schema = header.schema;
+    if (!Array.isArray(allowedSchemas) || !allowedSchemas.includes(header.schema)) {
+      result.error_code = 'wrong_artifact_schema';
+      throw new Error('Receipt schema not permitted for this verification target');
+    }
     const useLegacy = Boolean(legacyTokens && legacyTokens.size > 0);
     if (useLegacy && header.schema !== 'agent-evidence-receipt.1') {
       throw new Error('Floating-point numbers are not permitted in strict canonical receipts');
@@ -280,9 +286,24 @@ export function verifyReceipt(envelope, trustedKeys, {now = new Date(), allowedS
   return verifyInternal(envelope, trustedKeys, {now, allowedSchemas});
 }
 
-export function verifyReceiptJson(rawJson, trustedKeys, {now = new Date(), allowedSchemas = DEFAULT_ALLOWED_SCHEMAS} = {}) {
+export function verifyAgentReceipt(envelope, trustedKeys, {now = new Date()} = {}) {
+  return verifyInternal(envelope, trustedKeys, {now, allowedSchemas: ['agent-evidence-receipt.1']});
+}
+
+export function verifyWatchReceipt(envelope, trustedKeys, {now = new Date()} = {}) {
+  return verifyInternal(envelope, trustedKeys, {now, allowedSchemas: ['watch-evidence-receipt.1']});
+}
+
+export function verifyReceiptJson(
+  rawJson,
+  trustedKeys,
+  {now = new Date(), allowedSchemas = DEFAULT_ALLOWED_SCHEMAS, allowLegacyFloats = true} = {},
+) {
+  const permitLegacyFloats = Boolean(allowLegacyFloats) && Array.isArray(allowedSchemas) && allowedSchemas.includes('agent-evidence-receipt.1');
   try {
-    const {value, legacyNumberTokens} = parseStrictJson(rawJson, {allowLegacyFloats: true});
+    const parsedOut = parseStrictJson(rawJson, {allowLegacyFloats: permitLegacyFloats});
+    const value = permitLegacyFloats ? parsedOut.value : parsedOut;
+    const legacyNumberTokens = permitLegacyFloats ? parsedOut.legacyNumberTokens : new Map();
     const res = verifyInternal(value, trustedKeys, {now, legacyTokens: legacyNumberTokens, allowedSchemas});
     const hash = res.integrity
       ? createHash('sha256').update(
@@ -303,4 +324,20 @@ export function verifyReceiptJson(rawJson, trustedKeys, {now = new Date(), allow
       envelope_hash: null,
     };
   }
+}
+
+export function verifyAgentReceiptJson(rawJson, trustedKeys, {now = new Date()} = {}) {
+  return verifyReceiptJson(rawJson, trustedKeys, {
+    now,
+    allowedSchemas: ['agent-evidence-receipt.1'],
+    allowLegacyFloats: true,
+  });
+}
+
+export function verifyWatchReceiptJson(rawJson, trustedKeys, {now = new Date()} = {}) {
+  return verifyReceiptJson(rawJson, trustedKeys, {
+    now,
+    allowedSchemas: ['watch-evidence-receipt.1'],
+    allowLegacyFloats: false,
+  });
 }

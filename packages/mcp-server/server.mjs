@@ -1,7 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright 2026 Aunatron Systems Limited
 import { createHash } from 'node:crypto';
-import { canonical, envelopeHash, parseStrictJson, verifyReceipt, verifyReceiptJson } from './lib/receipt.mjs';
+import {
+  canonical,
+  envelopeHash,
+  parseStrictJson,
+  verifyAgentReceipt,
+  verifyAgentReceiptJson,
+  verifyWatchReceipt,
+  verifyWatchReceiptJson,
+} from './lib/receipt.mjs';
 import { decodeBuilderCodeSuffix } from './lib/erc8021.mjs';
 
 export const SERVER_INFO = {
@@ -17,15 +25,65 @@ const MAX_JSON_RESPONSE_BYTES = 65536;
 const PINNED_PUBLISHER = '0xdd087033a869249eac276567768977da91608d2f';
 const PINNED_RUNTIME_SHA256 = 'fd8a21316a8a14052e0cafc5589496eddbb8938b735e0d7029d17037eb868bd1';
 
-async function readBoundedJson(resp, maxBytes = MAX_JSON_RESPONSE_BYTES) {
-  if (typeof resp.text === 'function') {
-    const raw = await resp.text();
-    if (Buffer.byteLength(raw, 'utf8') > maxBytes) {
-      throw new Error('Response exceeded bounded byte limit');
+export async function readBoundedJson(resp, maxBytes = MAX_JSON_RESPONSE_BYTES) {
+  if (resp && resp.body && typeof resp.body.getReader === 'function') {
+    const reader = resp.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const buf = Buffer.isBuffer(value)
+          ? value
+          : value instanceof Uint8Array
+            ? Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+            : typeof value === 'string'
+              ? Buffer.from(value, 'utf8')
+              : Buffer.from(value);
+        totalBytes += buf.length;
+        if (totalBytes > maxBytes) {
+          await reader.cancel('Response exceeded bounded byte limit').catch(() => {});
+          throw new Error(`Response exceeded ${maxBytes}-byte limit`);
+        }
+        if (buf.length) chunks.push(buf);
+      }
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+        // Reader may already be cancelled or released.
+      }
     }
-    return JSON.parse(raw);
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, totalBytes));
+    return JSON.parse(decoded);
   }
-  return resp.json();
+
+  if (resp && resp.body && typeof resp.body[Symbol.asyncIterator] === 'function') {
+    const chunks = [];
+    let totalBytes = 0;
+    for await (const value of resp.body) {
+      const buf = Buffer.isBuffer(value)
+        ? value
+        : value instanceof Uint8Array
+          ? Buffer.from(value.buffer, value.byteOffset, value.byteLength)
+          : typeof value === 'string'
+            ? Buffer.from(value, 'utf8')
+            : Buffer.from(value);
+      totalBytes += buf.length;
+      if (totalBytes > maxBytes) {
+        if (typeof resp.body.destroy === 'function') {
+          resp.body.destroy();
+        }
+        throw new Error(`Response exceeded ${maxBytes}-byte limit`);
+      }
+      if (buf.length) chunks.push(buf);
+    }
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks, totalBytes));
+    return JSON.parse(decoded);
+  }
+
+  throw new Error('Unsupported response body');
 }
 
 export const VERIFIED_REGISTRIES = {
@@ -81,7 +139,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'verify_agent_receipt_json',
     description:
-      'Verify raw JSON text of an Ed25519 Agent Evidence Receipt offline with strict duplicate-key and floating-point parser enforcement before deserialization.',
+      'Verify raw JSON text of an Ed25519 Agent Evidence Receipt (strictly schema agent-evidence-receipt.1 only) offline with duplicate-key and canonical parser enforcement before deserialization.',
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     inputSchema: {
       type: 'object',
@@ -91,6 +149,58 @@ export const TOOL_DEFINITIONS = [
         raw_json: {
           type: 'string',
           description: 'Unparsed UTF-8 JSON string of the signed agent-evidence-receipt.1 envelope.',
+        },
+        trusted_keys: {
+          type: 'object',
+          description: 'Independently pinned map of key_id -> base64url-encoded 32-byte Ed25519 public key.',
+          additionalProperties: { type: 'string' },
+        },
+        now_iso: {
+          type: 'string',
+          description: 'Optional ISO-8601 reference timestamp with timezone for expiry evaluation.',
+        },
+      },
+    },
+  },
+  {
+    name: 'verify_watch_receipt',
+    description:
+      'Verify a canonical JSON Ed25519 Watch Evidence Receipt (strictly schema watch-evidence-receipt.1) offline against independently pinned publisher keys. Advisory point-in-time observation receipt only; never establishes human approval, enterprise mandate authority, or counterparty safety.',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['envelope', 'trusted_keys'],
+      properties: {
+        envelope: {
+          type: 'object',
+          description: 'Signed Watch receipt object with exact top-level keys: protected, body, signature.',
+        },
+        trusted_keys: {
+          type: 'object',
+          description: 'Independently pinned map of key_id -> base64url-encoded 32-byte Ed25519 public key.',
+          additionalProperties: { type: 'string' },
+        },
+        now_iso: {
+          type: 'string',
+          description: 'Optional ISO-8601 reference timestamp with timezone for expiry evaluation.',
+        },
+      },
+    },
+  },
+  {
+    name: 'verify_watch_receipt_json',
+    description:
+      'Verify raw JSON text of an Ed25519 Watch Evidence Receipt (strictly schema watch-evidence-receipt.1) offline with duplicate-key and strict integer-only canonical JSON enforcement (no legacy float fallback).',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['raw_json', 'trusted_keys'],
+      properties: {
+        raw_json: {
+          type: 'string',
+          description: 'Unparsed UTF-8 JSON string of the signed watch-evidence-receipt.1 envelope.',
         },
         trusted_keys: {
           type: 'object',
@@ -175,7 +285,7 @@ export const TOOL_DEFINITIONS = [
   {
     name: 'get_watch_usdc_pricing',
     description:
-      'Read-only lookup of live 8thGuard Watch self-serve Base Mainnet USDC check pricing (including Quick Agent Check at 0.80 USDC) and current service terms hash before creating an invoice.',
+      'Read-only lookup of live 8thGuard Watch self-serve Base Mainnet USDC check pricing (including AI Agent Quick Check at 0.80 USDC for wallet address and transaction checks) and current service terms hash before creating an invoice.',
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     inputSchema: {
       type: 'object',
@@ -220,15 +330,30 @@ function normalizeBytes32(value, label) {
   return '0x' + clean.toLowerCase();
 }
 
-function decodeEntryResult(resultHex) {
-  if (typeof resultHex !== 'string' || !/^0x[0-9a-fA-F]{384}$/.test(resultHex)) {
-    throw new Error('Unexpected EvidenceRegistry.entries return payload');
+function quantity(value) {
+  if (!/^0x(?:0|[1-9a-fA-F][0-9a-fA-F]{0,63})$/.test(value)) throw new Error('Invalid RPC quantity');
+  return BigInt(value);
+}
+
+function decodeEntryResult(resultHex, receiptRef, nowSec) {
+  if (!/^0x[0-9a-fA-F]{384}$/.test(resultHex)) throw new Error('Invalid entry');
+  const raw = resultHex.slice(2).toLowerCase();
+  const slot = i => raw.slice(i * 64, (i + 1) * 64);
+  const value = i => BigInt('0x' + slot(i));
+  if (value(1) >= 1n << 160n || value(2) >= 1n << 64n || value(3) >= 1n << 64n || value(4) > 255n) {
+    throw new Error('Invalid entry');
   }
-  const raw = resultHex.slice(2);
-  const slot = (i) => raw.slice(i * 64, (i + 1) * 64);
-  const statusCode = Number(BigInt('0x' + slot(4)));
-  const validUntil = Number(BigInt('0x' + slot(2)));
-  const anchoredAt = Number(BigInt('0x' + slot(3)));
+  const statusCode = Number(value(4));
+  const validUntil = Number(value(2));
+  const anchoredAt = Number(value(3));
+  if (statusCode === 0) {
+    if (!/^0+$/.test(raw)) throw new Error('Invalid entry');
+  } else if (!value(0) || !value(1) || BigInt(receiptRef) === 0n ||
+             !Number.isSafeInteger(nowSec) || anchoredAt <= 0 || anchoredAt > nowSec ||
+             validUntil <= anchoredAt || validUntil - anchoredAt > 86400 ||
+             (statusCode === 3) !== Boolean(value(5)) || '0x' + slot(5) === receiptRef) {
+    throw new Error('Invalid entry');
+  }
   return {
     digest: '0x' + slot(0).toLowerCase(),
     publisher: '0x' + slot(1).slice(24).toLowerCase(),
@@ -260,12 +385,14 @@ export function createMcpServer({ fetchImpl = globalThis.fetch, now = () => new 
         throw new Error('Both envelope and trusted_keys are required');
       }
       const refDate = parseRefDate(input.now_iso, now);
-      const res = verifyReceipt(input.envelope, input.trusted_keys, { now: refDate });
+      const res = verifyAgentReceipt(input.envelope, input.trusted_keys, { now: refDate });
       return {
         ...res,
         envelope_hash: res.integrity ? envelopeHash(input.envelope) : null,
         boundary_note:
-          'Offline Ed25519 verification checks cryptographic integrity, pinned publisher key, and declared validity window only. Live revocation status remains unknown without checking the live service or onchain registry.',
+          res.error_code === 'wrong_artifact_schema'
+            ? 'Rejected: verify_agent_receipt accepts agent-evidence-receipt.1 only. Use verify_watch_receipt for advisory watch-evidence-receipt.1 envelopes.'
+            : 'Offline Ed25519 verification checks cryptographic integrity, pinned publisher key, and declared validity window only. Live revocation status remains unknown without checking the live service or onchain registry.',
       };
     }
 
@@ -280,12 +407,54 @@ export function createMcpServer({ fetchImpl = globalThis.fetch, now = () => new 
       } catch {
         duplicateRejected = true;
       }
-      const res = verifyReceiptJson(input.raw_json, input.trusted_keys, { now: refDate });
+      const res = verifyAgentReceiptJson(input.raw_json, input.trusted_keys, { now: refDate });
       return {
         ...res,
         strict_parse_rejected: duplicateRejected,
         boundary_note:
-          'Strict JSON verification rejects duplicate keys and malformed tokens before signature verification, and always keeps offline integrity separate from live revocation status (unknown offline).',
+          res.error_code === 'wrong_artifact_schema'
+            ? 'Rejected: verify_agent_receipt_json accepts agent-evidence-receipt.1 only. Use verify_watch_receipt_json for advisory watch-evidence-receipt.1 envelopes.'
+            : 'Strict JSON verification rejects duplicate keys and malformed tokens before signature verification, and always keeps offline integrity separate from live revocation status (unknown offline).',
+      };
+    }
+
+    if (name === 'verify_watch_receipt') {
+      if (!input.envelope || !input.trusted_keys) {
+        throw new Error('Both envelope and trusted_keys are required');
+      }
+      const refDate = parseRefDate(input.now_iso, now);
+      const res = verifyWatchReceipt(input.envelope, input.trusted_keys, { now: refDate });
+      return {
+        ...res,
+        advisory_only: true,
+        envelope_hash: res.integrity ? envelopeHash(input.envelope) : null,
+        boundary_note:
+          res.error_code === 'wrong_artifact_schema'
+            ? 'Rejected: verify_watch_receipt accepts watch-evidence-receipt.1 only.'
+            : 'Offline Ed25519 verification of an advisory Watch evidence receipt (watch-evidence-receipt.1) only. Never establishes human approval, enterprise mandate authorization, transaction signing authority, live revocation status, or counterparty safety.',
+      };
+    }
+
+    if (name === 'verify_watch_receipt_json') {
+      if (typeof input.raw_json !== 'string' || !input.trusted_keys) {
+        throw new Error('Both raw_json string and trusted_keys are required');
+      }
+      const refDate = parseRefDate(input.now_iso, now);
+      let strictRejected = false;
+      try {
+        parseStrictJson(input.raw_json, { allowLegacyFloats: false });
+      } catch {
+        strictRejected = true;
+      }
+      const res = verifyWatchReceiptJson(input.raw_json, input.trusted_keys, { now: refDate });
+      return {
+        ...res,
+        advisory_only: true,
+        strict_parse_rejected: strictRejected,
+        boundary_note:
+          res.error_code === 'wrong_artifact_schema'
+            ? 'Rejected: verify_watch_receipt_json accepts watch-evidence-receipt.1 only.'
+            : 'Strict integer-only Watch receipt verification. Never establishes human approval, enterprise mandate authorization, transaction signing authority, live revocation status, or counterparty safety.',
       };
     }
 
@@ -316,6 +485,7 @@ export function createMcpServer({ fetchImpl = globalThis.fetch, now = () => new 
       try {
         const resp = await fetchImpl(WATCH_BASE_USDC_ENDPOINT, {
           method: 'GET',
+          redirect: 'error',
           headers: { Accept: 'application/json' },
           signal: controller.signal,
         });
@@ -355,68 +525,113 @@ export function createMcpServer({ fetchImpl = globalThis.fetch, now = () => new 
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       const isPinnedRegistry = registry.toLowerCase() === defaults.registry.toLowerCase();
+      const provenance = {
+        rpc_provenance: input.rpc_url ? 'caller_supplied' : 'default',
+        execution_authority: false, human_approval: false, live_revocation_checked: false,
+      };
+      let nextId = 0;
+      let failureState = 'unavailable';
       const rpcCall = async (method, params) => {
+        const id = ++nextId;
         const resp = await fetchImpl(rpcUrl, {
+          redirect: 'error',
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
-          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+          body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
         });
         if (!resp.ok) throw new Error(`RPC HTTP ${resp.status}`);
         const json = await readBoundedJson(resp);
-        if (json.error || typeof json.result !== 'string') {
-          throw new Error(json.error?.message || `RPC ${method} returned no result`);
+        if (!json || json.jsonrpc !== '2.0' || json.id !== id || Object.hasOwn(json, 'error') ||
+            typeof json.result !== 'string') {
+          throw new Error('Invalid RPC response');
         }
         return json.result;
       };
       try {
-        const [chainHex, codeHex, entriesHex] = await Promise.all([
-          rpcCall('eth_chainId', []),
-          rpcCall('eth_getCode', [registry, 'latest']),
-          rpcCall('eth_call', [{ to: registry, data: ENTRIES_SELECTOR + receiptRef.slice(2) }, 'latest']),
-        ]);
-        const actualChainId = Number.parseInt(chainHex, 16);
-        if (!Number.isSafeInteger(actualChainId) || actualChainId !== defaults.chain_id) {
+        if (quantity(await rpcCall('eth_chainId', [])) !== BigInt(defaults.chain_id)) {
           throw new Error('RPC chain ID mismatch');
         }
-        const cleanCode = codeHex.startsWith('0x') ? codeHex.slice(2) : codeHex;
-        if (!cleanCode || cleanCode.replace(/0/g, '') === '') {
-          throw new Error('No contract bytecode at registry address');
-        }
-        const actualCodeSha = createHash('sha256').update(Buffer.from(cleanCode, 'hex')).digest('hex');
+        const block = await rpcCall('eth_blockNumber', []);
+        if (!quantity(block)) throw new Error('Invalid observation height');
+        const code = await rpcCall('eth_getCode', [registry, block]);
+        if (!/^0x(?:[0-9a-fA-F]{2})+$/.test(code)) throw new Error('Invalid bytecode');
+        const actualCodeSha = createHash('sha256').update(Buffer.from(code.slice(2), 'hex')).digest('hex');
         const bytecodeVerified = actualCodeSha === defaults.runtime_sha256;
         if (isPinnedRegistry && !bytecodeVerified) {
+          failureState = 'bytecode_mismatch';
           throw new Error('Registry runtime bytecode SHA-256 mismatch');
         }
-        const entry = decodeEntryResult(entriesHex);
+        const encoded = await rpcCall('eth_call', [{ to: registry, data: ENTRIES_SELECTOR + receiptRef.slice(2) }, block]);
         const nowSec = Math.floor(now().getTime() / 1000);
+        failureState = 'invalid_entry';
+        const entry = decodeEntryResult(encoded, receiptRef, nowSec);
         const expired = entry.status === 'Missing' ? null : entry.valid_until <= nowSec;
         const digestMatches = expectedDigest === null ? null : entry.digest === expectedDigest;
         const publisherMatches = entry.status === 'Missing'
           ? null
-          : entry.publisher.toLowerCase() === defaults.expected_publisher.toLowerCase();
+          : isPinnedRegistry
+            ? entry.publisher.toLowerCase() === defaults.expected_publisher.toLowerCase()
+            : null;
+        let verificationState = 'unavailable';
+        if (input.rpc_url) {
+          verificationState = 'custom_rpc_observed_only';
+        } else if (!isPinnedRegistry) {
+          verificationState = entry.status === 'Missing' ? 'missing' : 'custom_registry_observed_only';
+        } else if (!bytecodeVerified) {
+          verificationState = 'bytecode_mismatch';
+        } else if (entry.status === 'Missing') {
+          verificationState = 'missing';
+        } else if (entry.status === 'Withdrawn') {
+          verificationState = 'withdrawn';
+        } else if (entry.status === 'Superseded') {
+          verificationState = 'superseded';
+        } else if (entry.status !== 'Active') {
+          verificationState = 'unknown_status';
+        } else if (publisherMatches !== true) {
+          verificationState = 'publisher_mismatch';
+        } else if (digestMatches === false) {
+          verificationState = 'digest_mismatch';
+        } else if (digestMatches !== true) {
+          verificationState = 'observed_digest_unconfirmed';
+        } else if (expired === true) {
+          verificationState = 'verified_historical';
+        } else if (expired === false) {
+          verificationState = 'verified_current';
+        } else {
+          verificationState = 'observed_window_unknown';
+        }
         return {
+          ...provenance,
           network: defaults.network,
           chain_id: defaults.chain_id,
           registry_address: registry,
-          expected_publisher: defaults.expected_publisher,
+          registry_trust: isPinnedRegistry ? 'pinned_8thguard_registry' : 'custom_unpinned_registry',
+          expected_publisher: isPinnedRegistry ? defaults.expected_publisher : null,
           receipt_ref: receiptRef,
+          observation_block: block,
+          observed_at: new Date(nowSec * 1000).toISOString(),
           rpc_checked: true,
           bytecode_verified: bytecodeVerified,
           ...entry,
           publisher_matches: publisherMatches,
           expired,
           digest_matches: digestMatches,
+          verified: verificationState === 'verified_current',
+          historically_verified: verificationState === 'verified_historical',
+          verification_state: verificationState,
           boundary_note:
-            'Read-only onchain observation only. An Active onchain entry does not guarantee absence of off-chain service withdrawal or protocol reorg, and historical commitments with expired=true are no longer within their initial validity window.',
+            'Read-only observation at one block. Caller-selected RPCs and registries support observation only. A matching commitment gives no execution authority, human approval, live revocation check or finality guarantee.',
           sourcify_url: isPinnedRegistry ? defaults.sourcify_url : null,
         };
       } catch (err) {
         return {
+          ...provenance,
           network: defaults.network,
           chain_id: defaults.chain_id,
           registry_address: registry,
-          expected_publisher: defaults.expected_publisher,
+          registry_trust: isPinnedRegistry ? 'pinned_8thguard_registry' : 'custom_unpinned_registry',
+          expected_publisher: isPinnedRegistry ? defaults.expected_publisher : null,
           receipt_ref: receiptRef,
           rpc_checked: false,
           bytecode_verified: false,
@@ -424,7 +639,10 @@ export function createMcpServer({ fetchImpl = globalThis.fetch, now = () => new 
           publisher_matches: null,
           expired: null,
           digest_matches: null,
-          error: err.name === 'AbortError' ? 'RPC request timed out' : err.message,
+          verified: false,
+          historically_verified: false,
+          verification_state: failureState,
+          error: err.name === 'AbortError' ? 'RPC request timed out' : failureState,
           boundary_note:
             'RPC lookup failed; status remains explicitly unknown. Unreachable evidence never establishes validity or safety.',
         };

@@ -25,3 +25,12 @@ Tests: `pytest tests` from `packages/network-evidence` after installing with `pi
 Sources checked 19 November 2026: [XDC](https://docs.xdc.network/learn/xdc-architecture/), [Solana RPC](https://solana.com/docs/rpc), [Solana genesis definitions](https://github.com/solana-labs/solana/blob/master/sdk/src/genesis_config.rs), [Stellar RPC providers](https://developers.stellar.org/docs/data/apis/rpc/providers), [Base](https://docs.base.org/get-started/connect-to-base), [Arbitrum](https://docs.arbitrum.io/chain-info), [Polygon](https://docs.polygon.technology/pos/reference/rpc-endpoints), [Avalanche](https://docs.avax.network/docs/primary-network), [BNB](https://docs.bnbchain.org/bnb-smart-chain/developers/wallet-configuration/). Public RPCs are rate limited; production provider selection is a separate operational decision.
 
 Licensed under the Apache License, Version 2.0. See `LICENSE` in the repository root.
+
+ERC-3643 calls distinguish an empty byte string (`0x`) from malformed return data. An empty string,
+an odd-length value such as `0x0` or an ambiguous provider error leaves the pointer unknown.
+A missing-interface indicator requires specific evidence of absence and another observed control.
+An interface observation cannot establish off-chain compliance. EVM transfers require consistent block
+identities, explicit matching heights on the transaction, receipt and transfer logs, and standard
+ABI-padded address words. A transaction above the reported head or a conflicting finalized block
+at the transaction height leaves the outcome unknown. An unsupported finalized tag leaves finality
+unverified. All of these observations rely on the configured RPC source.

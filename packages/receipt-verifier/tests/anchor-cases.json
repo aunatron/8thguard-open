@@ -1,0 +1,187 @@
+{
+  "now": 1800000000,
+  "cases": [
+    {
+      "id": "ANCH2-001",
+      "state": "verified_current"
+    },
+    {
+      "id": "ANCH2-002",
+      "state": "verified_current",
+      "network": "celo"
+    },
+    {
+      "id": "ANCH2-003",
+      "state": "verified_historical",
+      "end": -1
+    },
+    {
+      "id": "ANCH2-004",
+      "state": "invalid_entry",
+      "start": 1
+    },
+    {
+      "id": "ANCH2-005",
+      "state": "invalid_entry",
+      "start": -1800000000
+    },
+    {
+      "id": "ANCH2-006",
+      "state": "invalid_entry",
+      "end": -60
+    },
+    {
+      "id": "ANCH2-007",
+      "state": "invalid_entry",
+      "end": -61
+    },
+    {
+      "id": "ANCH2-008",
+      "state": "invalid_entry",
+      "end": 86341
+    },
+    {
+      "id": "ANCH2-009",
+      "state": "verified_current",
+      "end": 86340
+    },
+    {
+      "id": "ANCH2-010",
+      "state": "verified_historical",
+      "end": 0
+    },
+    {
+      "id": "ANCH2-011",
+      "state": "unavailable",
+      "fault": "id"
+    },
+    {
+      "id": "ANCH2-012a",
+      "state": "unavailable",
+      "fault": "protocol"
+    },
+    {
+      "id": "ANCH2-012b",
+      "state": "unavailable",
+      "fault": "chain"
+    },
+    {
+      "id": "ANCH2-012c",
+      "state": "unavailable",
+      "fault": "conflict"
+    },
+    {
+      "id": "ANCH2-012d",
+      "state": "unavailable",
+      "fault": "boolean_id"
+    },
+    {
+      "id": "ANCH2-012e",
+      "state": "unavailable",
+      "fault": "block"
+    },
+    {
+      "id": "ANCH2-013a",
+      "state": "bytecode_mismatch",
+      "fault": "code"
+    },
+    {
+      "id": "ANCH2-013b",
+      "state": "publisher_mismatch",
+      "fault": "publisher"
+    },
+    {
+      "id": "ANCH2-013c",
+      "state": "digest_mismatch",
+      "fault": "digest"
+    },
+    {
+      "id": "ANCH2-013d",
+      "state": "unavailable",
+      "fault": "code_suffix"
+    },
+    {
+      "id": "ANCH2-014",
+      "state": "observed_digest_unconfirmed",
+      "noDigest": true
+    },
+    {
+      "id": "ANCH2-015a",
+      "state": "withdrawn",
+      "status": 2
+    },
+    {
+      "id": "ANCH2-015b",
+      "state": "superseded",
+      "status": 3,
+      "next": 3
+    },
+    {
+      "id": "ANCH2-015c",
+      "state": "missing",
+      "status": 0
+    },
+    {
+      "id": "ANCH2-015d",
+      "state": "unknown_status",
+      "status": 4
+    },
+    {
+      "id": "ANCH2-016a",
+      "state": "invalid_entry",
+      "fault": "padding"
+    },
+    {
+      "id": "ANCH2-016b",
+      "state": "invalid_entry",
+      "status": 3
+    },
+    {
+      "id": "ANCH2-016c",
+      "state": "invalid_entry",
+      "status": 3,
+      "next": 1
+    },
+    {
+      "id": "ANCH2-016d",
+      "state": "invalid_entry",
+      "next": 2
+    },
+    {
+      "id": "ANCH2-016e",
+      "state": "invalid_entry",
+      "fault": "length"
+    },
+    {
+      "id": "ANCH2-016f",
+      "state": "invalid_entry",
+      "fault": "timestamp"
+    },
+    {
+      "id": "ANCH2-016g",
+      "state": "invalid_entry",
+      "fault": "zero_digest"
+    },
+    {
+      "id": "ANCH2-016h",
+      "state": "invalid_entry",
+      "fault": "missing_nonempty",
+      "status": 0
+    },
+    {
+      "id": "ANCH2-016i",
+      "state": "invalid_entry",
+      "fault": "zero_publisher"
+    },
+    {
+      "id": "ANCH2-017",
+      "state": "custom_rpc_observed_only",
+      "customRpc": true
+    },
+    {
+      "id": "ANCH2-018",
+      "state": "custom_registry_observed_only",
+      "customRegistry": true
+    }
+  ]
+}

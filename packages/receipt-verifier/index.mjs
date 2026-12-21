@@ -220,14 +220,16 @@ function verifyInternal(envelope, trustedKeys, {now = new Date(), legacyTokens =
       || header.algorithm !== 'Ed25519'
       || typeof header.schema !== 'string'
       || !Object.hasOwn(SCHEMA_DOMAINS, header.schema)
-      || !Array.isArray(allowedSchemas)
-      || !allowedSchemas.includes(header.schema)
       || typeof header.key_id !== 'string'
       || !KEY_ID_RE.test(header.key_id)
     ) {
       throw new Error('Unsupported receipt');
     }
     result.schema = header.schema;
+    if (!Array.isArray(allowedSchemas) || !allowedSchemas.includes(header.schema)) {
+      result.error_code = 'wrong_artifact_schema';
+      throw new Error('Receipt schema not permitted for this verification target');
+    }
     const useLegacy = Boolean(legacyTokens && legacyTokens.size > 0);
     if (useLegacy && header.schema !== 'agent-evidence-receipt.1') {
       throw new Error('Floating-point numbers are not permitted in strict canonical receipts');
@@ -284,9 +286,24 @@ export function verifyReceipt(envelope, trustedKeys, {now = new Date(), allowedS
   return verifyInternal(envelope, trustedKeys, {now, allowedSchemas});
 }
 
-export function verifyReceiptJson(rawJson, trustedKeys, {now = new Date(), allowedSchemas = DEFAULT_ALLOWED_SCHEMAS} = {}) {
+export function verifyAgentReceipt(envelope, trustedKeys, {now = new Date()} = {}) {
+  return verifyInternal(envelope, trustedKeys, {now, allowedSchemas: ['agent-evidence-receipt.1']});
+}
+
+export function verifyWatchReceipt(envelope, trustedKeys, {now = new Date()} = {}) {
+  return verifyInternal(envelope, trustedKeys, {now, allowedSchemas: ['watch-evidence-receipt.1']});
+}
+
+export function verifyReceiptJson(
+  rawJson,
+  trustedKeys,
+  {now = new Date(), allowedSchemas = DEFAULT_ALLOWED_SCHEMAS, allowLegacyFloats = true} = {},
+) {
+  const permitLegacyFloats = Boolean(allowLegacyFloats) && Array.isArray(allowedSchemas) && allowedSchemas.includes('agent-evidence-receipt.1');
   try {
-    const {value, legacyNumberTokens} = parseStrictJson(rawJson, {allowLegacyFloats: true});
+    const parsedOut = parseStrictJson(rawJson, {allowLegacyFloats: permitLegacyFloats});
+    const value = permitLegacyFloats ? parsedOut.value : parsedOut;
+    const legacyNumberTokens = permitLegacyFloats ? parsedOut.legacyNumberTokens : new Map();
     const res = verifyInternal(value, trustedKeys, {now, legacyTokens: legacyNumberTokens, allowedSchemas});
     const hash = res.integrity
       ? createHash('sha256').update(
@@ -307,4 +324,20 @@ export function verifyReceiptJson(rawJson, trustedKeys, {now = new Date(), allow
       envelope_hash: null,
     };
   }
+}
+
+export function verifyAgentReceiptJson(rawJson, trustedKeys, {now = new Date()} = {}) {
+  return verifyReceiptJson(rawJson, trustedKeys, {
+    now,
+    allowedSchemas: ['agent-evidence-receipt.1'],
+    allowLegacyFloats: true,
+  });
+}
+
+export function verifyWatchReceiptJson(rawJson, trustedKeys, {now = new Date()} = {}) {
+  return verifyReceiptJson(rawJson, trustedKeys, {
+    now,
+    allowedSchemas: ['watch-evidence-receipt.1'],
+    allowLegacyFloats: false,
+  });
 }

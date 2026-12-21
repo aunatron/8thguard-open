@@ -6,12 +6,13 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { createMcpServer, TOOL_DEFINITIONS, validatePublicHttpsRpc } from './server.mjs';
+import { createMcpServer, readBoundedJson, SERVER_INFO, TOOL_DEFINITIONS, validatePublicHttpsRpc } from './server.mjs';
 import {
   canonical as upstreamCanonical,
   envelopeHash as upstreamHash,
   verifyReceipt as upstreamVerify,
   verifyReceiptJson as upstreamVerifyJson,
+  watchSubjectCommitment,
 } from '../receipt-verifier/index.mjs';
 import { decodeBuilderCodeSuffix as upstreamDecodeErc8021, appendBuilderCodeSuffix } from '../../contracts/evidence-registry/scripts/erc8021.mjs';
 
@@ -137,10 +138,10 @@ test('get_watch_usdc_pricing returns 0.80 USDC agent check pricing and fails clo
     chain_id: 8453,
     token: 'USDC',
     decimals: 6,
-    prices: [{ item: 'quick_agent_check', name: 'Quick Agent Check', amount: '800000' }],
+    prices: [{ item: 'agent_usdc_check', name: 'AI Agent Quick Check (Base USDC)', subject_kinds: ['address', 'transaction'], amount: '800000' }],
   };
   const srv = createMcpServer({
-    fetchImpl: async () => ({ ok: true, status: 200, json: async () => mockPricing }),
+    fetchImpl: async () => Response.json(mockPricing),
   });
   const ok = await srv.handleMessage({
     jsonrpc: '2.0',
@@ -185,17 +186,8 @@ test('verify_onchain_anchor decodes Active entry, fails closed on RPC error, and
     now: () => new Date(1795860000 * 1000),
     fetchImpl: async (_url, init) => {
       const req = JSON.parse(init.body);
-      if (req.method === 'eth_chainId') {
-        return { ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result: '0x2105' }) };
-      }
-      if (req.method === 'eth_getCode') {
-        return { ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result: runtimeHex }) };
-      }
-      return {
-        ok: true,
-        status: 200,
-        text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result: mockResult }),
-      };
+      const val = { eth_chainId: '0x2105', eth_blockNumber: '0x20', eth_getCode: runtimeHex, eth_call: mockResult };
+      return Response.json({ jsonrpc: '2.0', id: req.id, result: val[req.method] });
     },
   });
 
@@ -225,8 +217,8 @@ test('verify_onchain_anchor decodes Active entry, fails closed on RPC error, and
   const tamperedBytecodeSrv = createMcpServer({
     fetchImpl: async (_url, init) => {
       const req = JSON.parse(init.body);
-      const val = req.method === 'eth_chainId' ? '0x2105' : req.method === 'eth_getCode' ? '0x60006000' : mockResult;
-      return { ok: true, status: 200, text: async () => JSON.stringify({ jsonrpc: '2.0', id: 1, result: val }) };
+      const val = req.method === 'eth_chainId' ? '0x2105' : req.method === 'eth_blockNumber' ? '0x20' : req.method === 'eth_getCode' ? '0x60006000' : mockResult;
+      return Response.json({ jsonrpc: '2.0', id: req.id, result: val });
     },
   });
   const tamperedRes = await tamperedBytecodeSrv.handleMessage({
@@ -288,5 +280,302 @@ test('stdio subprocess bin.mjs responds cleanly to initialize and tools/list', a
   await new Promise((resolve) => child.on('close', resolve));
   assert.equal(lines.length, 2);
   assert.equal(lines[0].result.serverInfo.name, '@8thguard/mcp-server');
-  assert.equal(lines[1].result.tools.length, 6);
+  assert.equal(lines[1].result.tools.length, TOOL_DEFINITIONS.length);
+  assert.equal(TOOL_DEFINITIONS.length, 8);
+});
+
+test('REC-001..005 & REC-012: MCP tools strictly separate Watch and Agent receipts and reject {"n":-0}', async () => {
+  const { envelope: agentEnv, trustedKeys: agentKeys } = makeSignedReceipt();
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const spki = publicKey.export({ format: 'der', type: 'spki' });
+  const rawPub = spki.subarray(spki.length - 32).toString('base64url');
+  const watchHeader = { schema: 'watch-evidence-receipt.1', algorithm: 'Ed25519', key_id: 'watch-key-1' };
+  const salt = '0123456789abcdef0123456789abcdef';
+  const watchBody = {
+    advisory_only: true,
+    confidence: 'available',
+    contract: '1.0',
+    expires_at: '2026-12-02T10:00:00Z',
+    issued_at: '2026-12-01T10:00:00Z',
+    network: 'evm:8453',
+    report_id: '8G-W-2026-00001-A',
+    response_hash: 'a'.repeat(64),
+    sample: false,
+    subject_commitment: watchSubjectCommitment('evm:8453', '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913', salt),
+    subject_kind: 'address',
+    subject_salt: salt,
+  };
+  const watchEnv = {
+    protected: watchHeader,
+    body: watchBody,
+    signature: sign(
+      null,
+      Buffer.concat([
+        Buffer.from('8thGuard Watch Evidence Receipt v1\0'),
+        Buffer.from(upstreamCanonical({ protected: watchHeader, body: watchBody })),
+      ]),
+      privateKey,
+    ).toString('base64url'),
+  };
+  const watchKeys = { 'watch-key-1': rawPub };
+  const srv = createMcpServer({ now: () => new Date('2026-12-01T12:00:00Z') });
+
+  // REC-001: Watch receipt succeeds on verify_watch_receipt & verify_watch_receipt_json
+  const wOk = await srv.runTool('verify_watch_receipt', { envelope: watchEnv, trusted_keys: watchKeys });
+  assert.equal(wOk.integrity, true);
+  assert.equal(wOk.advisory_only, true);
+  assert.equal(wOk.envelope_hash, upstreamHash(watchEnv));
+
+  const wJsonOk = await srv.runTool('verify_watch_receipt_json', { raw_json: JSON.stringify(watchEnv), trusted_keys: watchKeys });
+  assert.equal(wJsonOk.integrity, true);
+  assert.equal(wJsonOk.envelope_hash, upstreamHash(watchEnv));
+
+  // REC-003 & REC-004: Watch receipt supplied to verify_agent_receipt / verify_agent_receipt_json is REJECTED
+  const wOnAgent = await srv.runTool('verify_agent_receipt', { envelope: watchEnv, trusted_keys: watchKeys });
+  assert.equal(wOnAgent.integrity, false);
+  assert.equal(wOnAgent.error_code, 'wrong_artifact_schema');
+
+  const wOnAgentJson = await srv.runTool('verify_agent_receipt_json', { raw_json: JSON.stringify(watchEnv), trusted_keys: watchKeys });
+  assert.equal(wOnAgentJson.integrity, false);
+  assert.equal(wOnAgentJson.error_code, 'wrong_artifact_schema');
+
+  // REC-005: Agent receipt supplied to verify_watch_receipt / verify_watch_receipt_json is REJECTED
+  const aOnWatch = await srv.runTool('verify_watch_receipt', { envelope: agentEnv, trusted_keys: agentKeys });
+  assert.equal(aOnWatch.integrity, false);
+  assert.equal(aOnWatch.error_code, 'wrong_artifact_schema');
+
+  const aOnWatchJson = await srv.runTool('verify_watch_receipt_json', { raw_json: JSON.stringify(agentEnv), trusted_keys: agentKeys });
+  assert.equal(aOnWatchJson.integrity, false);
+  assert.equal(aOnWatchJson.error_code, 'wrong_artifact_schema');
+
+  // REC-012: {"n":-0} rejected on MCP raw JSON paths
+  const negZero = await srv.runTool('verify_watch_receipt_json', { raw_json: '{"n":-0}', trusted_keys: watchKeys });
+  assert.equal(negZero.integrity, false);
+  assert.equal(negZero.strict_parse_rejected, true);
+});
+
+test('OSS-001..012: v0.2.1 manifest parity, streaming 65536-byte limit with reader cancellation, and unexpected publisher protection', async () => {
+  const rootManifest = JSON.parse(readFileSync(new URL('../../server.json', import.meta.url), 'utf8'));
+  const pkgManifest = JSON.parse(readFileSync(new URL('./server.json', import.meta.url), 'utf8'));
+  const mcpPkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+  const verifierPkg = JSON.parse(readFileSync(new URL('../receipt-verifier/package.json', import.meta.url), 'utf8'));
+  const workflowYml = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
+
+  // OSS-001 & OSS-002: Metadata parity across root server.json, package server.json, package.json, SERVER_INFO, and release.yml
+  assert.equal(rootManifest.version, '0.2.1');
+  assert.equal(rootManifest.packages[0].version, '0.2.1');
+  assert.equal(pkgManifest.version, '0.2.1');
+  assert.equal(pkgManifest.packages[0].version, '0.2.1');
+  assert.equal(mcpPkg.version, '0.2.1');
+  assert.equal(verifierPkg.version, '0.2.1');
+  assert.equal(SERVER_INFO.version, '0.2.1');
+  assert.ok(workflowYml.includes('./mcp-publisher publish'));
+
+  // OSS-004: Exact 65,536-byte response succeeds
+  const prefix = '{"d":"';
+  const suffix = '"}';
+  const exactPayload = prefix + 'a'.repeat(65536 - prefix.length - suffix.length) + suffix;
+  assert.equal(Buffer.byteLength(exactPayload, 'utf8'), 65536);
+  const exactStream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(exactPayload.slice(0, 32000)));
+      controller.enqueue(new TextEncoder().encode(exactPayload.slice(32000)));
+      controller.close();
+    },
+  });
+  const parsedExact = await readBoundedJson(new Response(exactStream));
+  assert.equal(parsedExact.d.length, 65536 - prefix.length - suffix.length);
+
+  // OSS-005 & OSS-006: 65,537-byte response and missing Content-Length oversized stream cancel immediately
+  const overPayload = prefix + 'a'.repeat(65537 - prefix.length - suffix.length) + suffix;
+  assert.equal(Buffer.byteLength(overPayload, 'utf8'), 65537);
+  await assert.rejects(() => readBoundedJson(new Response(overPayload)), /65536-byte limit/);
+
+  let cancelled = false;
+  let extraChunksPulled = 0;
+  const giantStream = new ReadableStream({
+    pull(controller) {
+      extraChunksPulled += 1;
+      controller.enqueue(new Uint8Array(40000).fill(0x61));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  await assert.rejects(() => readBoundedJson({ body: giantStream, headers: new Headers() }), /65536-byte limit/);
+  assert.equal(cancelled, true);
+  assert.equal(extraChunksPulled, 2); // Stopped immediately on 2nd 40KB chunk (80KB > 64KB) without pulling endless stream!
+
+  // OSS-007: Incorrect Content-Length header is ignored in favor of actual consumed bytes
+  const lyingSmall = new Response('{"ok":true}', { headers: { 'Content-Length': '9999999' } });
+  assert.deepEqual(await readBoundedJson(lyingSmall), { ok: true });
+
+  const lyingLarge = new Response(overPayload, { headers: { 'Content-Length': '10' } });
+  await assert.rejects(() => readBoundedJson(lyingLarge), /65536-byte limit/);
+
+  // OSS-008, OSS-009, OSS-011: Malformed RPC, wrong chain ID, and unexpected publisher never verify
+  const artifact = JSON.parse(
+    readFileSync(new URL('../../contracts/evidence-registry/artifacts/EvidenceRegistry.json', import.meta.url), 'utf8'),
+  );
+  const runtimeHex = artifact.deployedBytecode;
+  const digest = '98acf382a682a13e5215515db617ddeaf1125a8067dbd5e5bbc561f09c22a3db';
+  const wrongPublisher = '0000000000000000000000001111111111111111111111111111111111111111';
+  const validUntil = (1795898730).toString(16).padStart(64, '0');
+  const anchoredAt = (1795855536).toString(16).padStart(64, '0');
+  const statusActive = (1).toString(16).padStart(64, '0');
+  const wrongPubEntry = '0x' + digest + wrongPublisher + validUntil + anchoredAt + statusActive + '0'.repeat(64);
+
+  const wrongPubSrv = createMcpServer({
+    now: () => new Date(1795860000 * 1000),
+    fetchImpl: async (_url, init) => {
+      const req = JSON.parse(init.body);
+      const val = req.method === 'eth_chainId' ? '0x2105' : req.method === 'eth_blockNumber' ? '0x20' : req.method === 'eth_getCode' ? runtimeHex : wrongPubEntry;
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: val }));
+    },
+  });
+  const wrongPubOut = await wrongPubSrv.runTool('verify_onchain_anchor', {
+    network: 'base',
+    receipt_ref: '0x0f8df45d046490bcc600a353b56d69435bf024910c377be3acf3628c992fb55d',
+    expected_digest: '0x' + digest,
+  });
+  assert.equal(wrongPubOut.publisher_matches, false);
+  assert.equal(wrongPubOut.verified, false);
+  assert.equal(wrongPubOut.historically_verified, false);
+  assert.equal(wrongPubOut.verification_state, 'publisher_mismatch');
+
+  const wrongChainSrv = createMcpServer({
+    fetchImpl: async (_url, init) => {
+      const req = JSON.parse(init.body);
+      const val = req.method === 'eth_chainId' ? '0x1' : req.method === 'eth_blockNumber' ? '0x20' : req.method === 'eth_getCode' ? runtimeHex : wrongPubEntry;
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: req.id, result: val }));
+    },
+  });
+  const wrongChainOut = await wrongChainSrv.runTool('verify_onchain_anchor', {
+    network: 'base',
+    receipt_ref: '0x0f8df45d046490bcc600a353b56d69435bf024910c377be3acf3628c992fb55d',
+  });
+  assert.equal(wrongChainOut.rpc_checked, false);
+  assert.equal(wrongChainOut.verified, false);
+  assert.equal(wrongChainOut.verification_state, 'unavailable');
+
+  const malformedRpcSrv = createMcpServer({
+    fetchImpl: async () => new Response('not-json-at-all'),
+  });
+  const malformedRpcOut = await malformedRpcSrv.runTool('verify_onchain_anchor', {
+    network: 'base',
+    receipt_ref: '0x0f8df45d046490bcc600a353b56d69435bf024910c377be3acf3628c992fb55d',
+  });
+  assert.equal(malformedRpcOut.rpc_checked, false);
+  assert.equal(malformedRpcOut.verified, false);
+  assert.equal(malformedRpcOut.status, 'unknown');
+});
+
+const anchorCases = JSON.parse(readFileSync(new URL('../receipt-verifier/tests/anchor-cases.json', import.meta.url)));
+const runtime = JSON.parse(readFileSync(new URL('../../contracts/evidence-registry/artifacts/EvidenceRegistry.json', import.meta.url))).deployedBytecode;
+const word = value => BigInt(value).toString(16).padStart(64, '0');
+
+for (const c of anchorCases.cases) {
+  test(c.id + ' anchor classification, pinned block and scope', async () => {
+    const { now } = anchorCases;
+    const { network = 'base', status = 1, fault } = c;
+    const fields = status === 0 ? Array(6).fill(0) : [
+      2, '0xdd087033a869249eac276567768977da91608d2f', now + (c.end ?? 60), now + (c.start ?? -60), status, c.next ?? 0,
+    ];
+    if (fault === 'publisher') fields[1] = 3;
+    if (fault === 'zero_publisher') fields[1] = 0;
+    if (fault === 'padding') fields[1] = BigInt(fields[1]) + (1n << 160n);
+    if (fault === 'timestamp') fields[2] = 1n << 64n;
+    if (fault === 'zero_digest') fields[0] = 0;
+    if (fault === 'missing_nonempty') fields[0] = 1;
+    const calls = {};
+    const server = createMcpServer({
+      now: () => new Date(now * 1000),
+      fetchImpl: async (_url, init) => {
+        const req = JSON.parse(init.body);
+        calls[req.method] = req.params;
+        const results = {
+          eth_chainId: fault === 'chain' ? '0x2105junk' : network === 'base' ? '0x2105' : '0xa4ec',
+          eth_blockNumber: fault === 'block' ? '0x01' : '0x20',
+          eth_getCode: fault === 'code' ? '0x6001' : runtime + (fault === 'code_suffix' ? 'f' : ''),
+          eth_call: '0x' + fields.map(word).join('') + (fault === 'length' ? '00' : ''),
+        };
+        return Response.json({
+          jsonrpc: fault === 'protocol' ? '1.0' : '2.0',
+          id: fault === 'id' ? 99 : fault === 'boolean_id' ? true : req.id,
+          result: results[req.method],
+          ...(fault === 'conflict' ? { error: null } : {}),
+        });
+      },
+    });
+    const out = await server.runTool('verify_onchain_anchor', {
+      network, receipt_ref: word(1), expected_digest: c.noDigest ? undefined : word(fault === 'digest' ? 4 : 2),
+      ...(c.customRpc ? { rpc_url: 'https://rpc.example.org' } : {}),
+      ...(c.customRegistry ? { registry_address: '0x' + 'a'.repeat(40) } : {}),
+    });
+    assert.equal(out.verification_state, c.state);
+    assert.equal(out.verified, c.state === 'verified_current');
+    assert.equal(out.historically_verified, c.state === 'verified_historical');
+    assert.equal(out.rpc_provenance, c.customRpc ? 'caller_supplied' : 'default');
+    assert.equal(out.execution_authority, false);
+    assert.equal(out.human_approval, false);
+    assert.equal(out.live_revocation_checked, false);
+    if (calls.eth_getCode) assert.equal(calls.eth_getCode[1], '0x20');
+    if (calls.eth_call) assert.equal(calls.eth_call[1], '0x20');
+  });
+}
+
+test('OSS2-002..006 strict streaming, cancellation, decoding, no fallback buffering', async () => {
+  let consumed = 0;
+  for (const field of ['text', 'json']) {
+    await assert.rejects(readBoundedJson({ [field]: async () => { consumed++; return '{}'; } }), /Unsupported/);
+  }
+  assert.equal(consumed, 0);
+  let cancelled = false;
+  const oneOver = new ReadableStream({
+    start(c) { c.enqueue(new Uint8Array(65536)); c.enqueue(new Uint8Array(1)); },
+    cancel() { cancelled = true; },
+  });
+  await assert.rejects(readBoundedJson(new Response(oneOver)), /65536-byte/);
+  assert.equal(cancelled, true);
+  await assert.rejects(readBoundedJson(new Response(Uint8Array.of(34, 255, 34))));
+  await assert.rejects(readBoundedJson(new Response('{bad')));
+});
+
+test('OSS2-007 abort applies to pricing and RPC', async () => {
+  let aborts = 0;
+  const server = createMcpServer({ timeoutMs: 10, fetchImpl: (_url, { signal }) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => { aborts++; reject(signal.reason); }, { once: true });
+  }) });
+  const out = await server.runTool('verify_onchain_anchor', { network: 'base', receipt_ref: word(1) });
+  assert.equal(out.verified, false);
+  assert.equal(out.verification_state, 'unavailable');
+  assert.equal((await server.runTool('get_watch_usdc_pricing', {})).fetched, false);
+  assert.equal(aborts, 2);
+});
+
+test('OSS2-008/009/012 manifests and embedded verifier match the reviewed package', () => {
+  const file = path => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const registry = JSON.parse(file('./server.json'));
+  assert.deepEqual(registry, JSON.parse(file('../../server.json')));
+  for (const v of [registry.version, registry.packages[0].version, SERVER_INFO.version,
+    JSON.parse(file('./package.json')).version, JSON.parse(file('../receipt-verifier/package.json')).version]) {
+    assert.equal(v, '0.2.1');
+  }
+  assert.equal(file('./lib/receipt.mjs'), file('../receipt-verifier/index.mjs'));
+});
+
+test('DOC5-001 root instructions identify the candidate and supported CLI and MCP names', () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const docs = read('../../README.md');
+  const version = JSON.parse(read('../../server.json')).version;
+  assert.ok(docs.includes('v' + version + '` source candidate'));
+  assert.ok(docs.includes('@8thguard/receipt-verifier@' + version));
+  assert.ok(docs.includes('@8thguard/mcp-server@' + version));
+  assert.ok(docs.includes('eighthguard-network-evidence==' + version));
+  for (const name of ['verify_watch_receipt', 'verify_watch_receipt_json', 'hash_evidence_envelope']) {
+    assert.ok(TOOL_DEFINITIONS.some(t => t.name === name) && docs.includes(name));
+  }
+  for (const flag of ['--watch', '--agent']) {
+    assert.ok(docs.includes(flag) && read('../receipt-verifier/cli.mjs').includes(flag));
+  }
 });

@@ -63,7 +63,44 @@ TOKEN_PROGRAMS = {
 
 
 class ObservationError(ValueError):
-    pass
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "observation_error",
+        rpc_code: int | None = None,
+        http_status: int | None = None,
+    ):
+        super().__init__(message)
+        self.code = code
+        self.rpc_code = rpc_code
+        self.http_status = http_status
+
+
+def classify_rpc_error_object(err) -> tuple[str, int | None]:
+    if not isinstance(err, dict):
+        return "rpc_server_error", None
+    raw_code = err.get("code")
+    rpc_code = raw_code if isinstance(raw_code, int) and not isinstance(raw_code, bool) else None
+    msg = str(err.get("message") or "").strip().lower()
+    if rpc_code == -32601:
+        return "unsupported_method", rpc_code
+    if rpc_code in {-32005, -32016} or any(
+        token in msg
+        for token in ("rate limit", "limit exceeded", "too many requests", "quota", "throttl", "capacity")
+    ):
+        return "rpc_rate_limited", rpc_code
+    if (
+        rpc_code == 3
+        or "execution reverted" in msg
+        or msg == "revert"
+        or msg.startswith("revert ")
+        or msg.startswith("reverted")
+    ):
+        return "execution_revert", rpc_code
+    if rpc_code in {-32700, -32600, -32602}:
+        return "protocol_mismatch", rpc_code
+    return "rpc_server_error", rpc_code
 
 
 def quantity(value):
@@ -130,37 +167,62 @@ class ChainEvidence:
         return url
 
     async def rpc(self, network, method, params=None):
-        async with self.client.stream(
-            "POST",
-            self.endpoint(network),
-            json={
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": method,
-                "params": params if params is not None else [],
-            },
-            timeout=8,
-            follow_redirects=False,
-        ) as response:
-            if response.status_code != 200:
-                raise ObservationError("source unavailable")
-            data = bytearray()
-            async for part in response.aiter_bytes():
-                data.extend(part)
-                if len(data) > 2 * 1024 * 1024:
-                    raise ObservationError("source response exceeds limit")
+        try:
+            async with self.client.stream(
+                "POST",
+                self.endpoint(network),
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 1,
+                    "method": method,
+                    "params": params if params is not None else [],
+                },
+                timeout=8,
+                follow_redirects=False,
+            ) as response:
+                if response.status_code == 429:
+                    raise ObservationError(
+                        "source rate limited",
+                        code="http_rate_limited",
+                        http_status=429,
+                    )
+                if response.status_code != 200:
+                    raise ObservationError(
+                        "source unavailable",
+                        code="http_status_error",
+                        http_status=response.status_code,
+                    )
+                data = bytearray()
+                async for part in response.aiter_bytes():
+                    data.extend(part)
+                    if len(data) > 2 * 1024 * 1024:
+                        raise ObservationError(
+                            "source response exceeds limit",
+                            code="response_too_large",
+                        )
+        except ObservationError:
+            raise
+        except (httpx.TimeoutException, TimeoutError) as exc:
+            raise ObservationError("source timed out", code="timeout") from exc
+        except httpx.HTTPError as exc:
+            raise ObservationError("source transport failed", code="transport_error") from exc
         try:
             result = json.loads(data)
         except (ValueError, RecursionError) as exc:
-            raise ObservationError("source response not understood") from exc
+            raise ObservationError("source response not understood", code="invalid_json") from exc
         if (
             not isinstance(result, dict)
+            or type(result.get("id")) is not int
             or result.get("id") != 1
+            or ("error" in result and "result" in result)
             or result.get("jsonrpc") != "2.0"
-            or "error" in result
-            or "result" not in result
         ):
-            raise ObservationError("source response not understood")
+            raise ObservationError("source response not understood", code="protocol_mismatch")
+        if "error" in result:
+            err_code, rpc_code = classify_rpc_error_object(result["error"])
+            raise ObservationError("source rpc error", code=err_code, rpc_code=rpc_code)
+        if "result" not in result:
+            raise ObservationError("source response not understood", code="protocol_mismatch")
         return result["result"]
 
     async def observe(self, network: Network, transaction_id: str):
@@ -247,25 +309,43 @@ class ChainEvidence:
             or block["hash"].lower() != receipt["blockHash"].lower()
             or tx["blockHash"].lower() != block["hash"].lower()
             or quantity(block["number"]) != number
+            or quantity(tx["blockNumber"]) != number
+            or not re.fullmatch(r"0x[0-9a-fA-F]{64}", block["hash"])
+            or int(block["hash"], 16) == 0
         ):
             raise ObservationError("noncanonical block")
         head = quantity(await self.rpc(network, "eth_blockNumber", []))
+        if head < number:
+            raise ObservationError("reported head precedes transaction block")
         out["block"] = {
             "number": number,
             "hash": block["hash"].lower(),
-            "confirmations": max(0, head - number + 1),
+            "confirmations": head - number + 1,
         }
-        out["confirmation"] = "confirmed" if head >= number else "unknown"
+        out["confirmation"] = "confirmed"
         try:
             finalized = await self.rpc(
                 network, "eth_getBlockByNumber", ["finalized", False]
             )
-            if finalized and quantity(finalized["number"]) >= number:
-                out["confirmation"] = "finalized"
         except ObservationError:
+            finalized = None
+        if not finalized:
             out["unknowns"].append(
                 "The endpoint did not establish finalized-block coverage."
             )
+        else:
+            height = quantity(finalized["number"])
+            final_hash = finalized.get("hash")
+            if (
+                not isinstance(final_hash, str)
+                or not re.fullmatch(r"0x[0-9a-fA-F]{64}", final_hash)
+                or int(final_hash, 16) == 0
+                or height > head
+                or (height == number and final_hash.lower() != block["hash"].lower())
+            ):
+                raise ObservationError("inconsistent finalized block")
+            if height >= number:
+                out["confirmation"] = "finalized"
         status = receipt.get("status")
         out["outcome"] = (
             "succeeded"
@@ -299,13 +379,15 @@ class ChainEvidence:
             topics = log.get("topics", [])
             if len(topics) != 3 or topics[0].lower() != TRANSFER_TOPIC:
                 continue  # NFT transfers and other contract events are not ERC-20 evidence.
-            if log.get("removed") or not all(
+            if log.get("removed") is not False or not all(
                 re.fullmatch(r"0x[0-9a-fA-F]{64}", topic) for topic in topics
             ):
                 raise ObservationError("invalid transfer log")
             if (
                 log.get("transactionHash", "").lower() != txid.lower()
                 or log.get("blockHash", "").lower() != block["hash"].lower()
+                or quantity(log["blockNumber"]) != number
+                or any(word[2:26] != "0" * 24 for word in topics[1:])
             ):
                 raise ObservationError("log binding mismatch")
             token, atoms = evm_address(log["address"]), quantity(log["data"])
@@ -496,7 +578,7 @@ class ChainEvidence:
         out["coverage"] = "partial" if out["unknowns"] else "supported_transfers"
 
     async def stellar(self, network, txid, out):
-        from stellar_sdk import parse_transaction_envelope_from_xdr
+        from stellar_sdk import TransactionBuilder
         from stellar_sdk.operation import CreateAccount, Payment
 
         if not re.fullmatch(r"[a-fA-F0-9]{64}", txid):
@@ -511,9 +593,11 @@ class ChainEvidence:
                 "The transaction is not in this RPC source's retained history or is not yet confirmed."
             )
             return
-        envelope = parse_transaction_envelope_from_xdr(
-            tx["envelopeXdr"], identity["passphrase"]
-        )
+        if hasattr(TransactionBuilder, "from_xdr"):
+            decode = TransactionBuilder.from_xdr
+        else:  # Compatibility with older supported SDKs.
+            from stellar_sdk import parse_transaction_envelope_from_xdr as decode
+        envelope = decode(tx["envelopeXdr"], identity["passphrase"])
         if envelope.hash_hex().lower() != txid.lower():
             raise ObservationError("transaction binding mismatch")
         transaction = envelope.transaction

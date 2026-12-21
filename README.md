@@ -12,11 +12,11 @@ Public extraction of **8thGuard**'s standalone verification packages, read-only 
 
 ---
 
-## Packages Included (`v0.2.0`)
+## Packages Included (`v0.2.1` source candidate)
 
 | Path | Package / Registry | License | What It Does |
 | :--- | :--- | :--- | :--- |
-| `packages/receipt-verifier` | `@8thguard/receipt-verifier` (npm) | `Apache-2.0` | Zero-dependency Node 20+ / Web Crypto strict canonical JSON parser (rejecting duplicate keys and float drift) and `Ed25519` verifier for Agent Evidence Receipts, keeping content integrity, expiry, live revocation, and coverage strictly separate. |
+| `packages/receipt-verifier` | `@8thguard/receipt-verifier` (npm) | `Apache-2.0` | Zero-dependency Node 20+ / Web Crypto strict canonical JSON parser (rejecting duplicate keys and float drift) and `Ed25519` verifier for Agent and Watch Evidence Receipts, keeping content integrity, expiry, live revocation, and coverage strictly separate. |
 | `packages/mcp-server` | `@8thguard/mcp-server` (npm & MCP Registry `io.github.aunatron/8thguard`) | `Apache-2.0` | Zero-dependency, read-only Model Context Protocol server exposing offline `Ed25519` receipt verification, duplicate-key JSON receipt checking, canonical envelope hashing, read-only Celo/Base `EvidenceRegistry` anchor inspection, `ERC-8021` suffix decoding, and Base Mainnet USDC check pricing lookup (`0.80 USDC` Quick Agent Check) over stdio. |
 | `packages/network-evidence` | `eighthguard-network-evidence` (PyPI) | `Apache-2.0` | Bounded, read-only Python transaction observers across 14 network configurations (Ethereum, Base, Arbitrum, Optimism, Polygon, Avalanche C-Chain, Celo, BNB Chain, XDC Mainnet/Apothem, Solana Mainnet/Devnet, Stellar Mainnet/Testnet) with explicit unknowns, exact decimal strings, a read-only `ERC-3643` RWA preflight inspector (`inspect_erc3643` + `examples/erc3643_rwa_inspect.py`), and `examples/vet402_join_verify.py` for HTTP 402 settled-4xx reconciliation. |
 | `contracts/evidence-registry` | Solidity `0.8.36` | `Apache-2.0` | Opaque SHA-256 receipt commitment and expiry registry with two-step ownership transfer, Sourcify/Blockscout verification CLI, local Anvil tests, and live source-verified deployments on Celo Mainnet (`0x17ECfb9002d4C1f44FF7Ede4663b7Df10372733E`) and Base Mainnet (`0x17FdB57Bf78074753F896292f1e7f5fFAD8961b4`). |
@@ -24,18 +24,22 @@ Public extraction of **8thGuard**'s standalone verification packages, read-only 
 
 ---
 
-## Install Directly from npm & PyPI (`v0.2.0`)
+## Candidate installation examples (`v0.2.1`)
+
+These examples target the source candidate. Use the pinned commands only after confirming each version is available in its registry. The previous source baseline was `0.2.0` and already included the ERC-3643 inspector.
+
+The verifier accepts `--agent` and `--watch` to restrict the expected receipt type. The MCP server exposes `verify_watch_receipt` and `verify_watch_receipt_json` alongside the Agent tools and `hash_evidence_envelope`. Prefer the JSON tools for raw input so duplicate keys can be detected. Pin the public keys through an independent trusted channel before verification.
 
 ```bash
 # 1. Verify an exported Ed25519 Agent Evidence Receipt offline (zero npm dependencies, Node 20+)
-curl -s https://8thguard.com/.well-known/8thguard-receipt-keys.json -o keys.json
-npx @8thguard/receipt-verifier@0.2.0 --receipt ./receipt.json --keys ./keys.json
+npx @8thguard/receipt-verifier@0.2.1 --agent --receipt ./agent.json --keys ./keys.json
+npx @8thguard/receipt-verifier@0.2.1 --watch --receipt ./watch.json --keys ./keys.json
 
 # 2. Run the read-only MCP verification server over stdio (MCP Registry: io.github.aunatron/8thguard)
-npx -y @8thguard/mcp-server@0.2.0
+npx -y @8thguard/mcp-server@0.2.1
 
 # 3. Install 14-network read-only Python observers & ERC-3643 RWA inspector (Python 3.12+)
-pip install eighthguard-network-evidence==0.2.0
+pip install eighthguard-network-evidence==0.2.1
 ```
 
 ---
