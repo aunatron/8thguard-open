@@ -35,6 +35,19 @@ jobs:
           node --test mcp.test.mjs
           npm pack --dry-run
 
+  agentkit-action-provider:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run AgentKit action provider tests and verify npm package tarball
+        working-directory: packages/agentkit-action-provider
+        run: |
+          node --test provider.test.mjs
+          npm pack --dry-run
+
   network-evidence:
     runs-on: ubuntu-latest
     steps:

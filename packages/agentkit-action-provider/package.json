@@ -1,0 +1,58 @@
+{
+  "name": "@8thguard/agentkit-action-provider",
+  "version": "0.1.0",
+  "description": "Read-only, non-custodial Coinbase AgentKit ActionProvider for offline Ed25519 Watch and Agent Evidence Receipt verification, bytecode-pinned Base and Celo EvidenceRegistry anchor checks, ERC-8021 decoding, and Base USDC check pricing lookup.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./index.mjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.mjs"
+    }
+  },
+  "files": [
+    "index.mjs",
+    "index.d.ts",
+    "lib/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "peerDependencies": {
+    "@coinbase/agentkit": ">=0.9.0",
+    "zod": "^3.23.0 || ^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@coinbase/agentkit": {
+      "optional": true
+    },
+    "zod": {
+      "optional": true
+    }
+  },
+  "keywords": [
+    "coinbase",
+    "agentkit",
+    "action-provider",
+    "ai-agents",
+    "base",
+    "celo",
+    "ed25519",
+    "canonical-json",
+    "verification",
+    "erc-8021",
+    "8thguard"
+  ],
+  "homepage": "https://8thguard.com/verify#agent-receipts",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aunatron/8thguard-open.git",
+    "directory": "packages/agentkit-action-provider"
+  },
+  "scripts": {
+    "test": "node --test provider.test.mjs"
+  }
+}
