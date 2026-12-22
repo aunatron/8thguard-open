@@ -5,8 +5,13 @@ Public extraction of **8thGuard**'s standalone verification packages, read-only 
 * **Website:** https://8thguard.com
 * **Live Browser Verifier:** https://8thguard.com/verify#agent-receipts
 * **Academy & Field Notes:** https://academy.8thguard.com/commons
+* **Glama MCP Server Directory:** https://glama.ai/mcp/servers/aunatron/8thguard-open
 * **Code License:** Apache License 2.0 (`LICENSE`)
 * **Benchmark & Field Note Data License:** CC-BY-4.0 (`DATA_LICENSE`)
+
+[![8thGuard MCP server](https://glama.ai/mcp/servers/aunatron/8thguard-open/badges/score.svg)](https://glama.ai/mcp/servers/aunatron/8thguard-open)
+
+You can browse the `@8thguard/mcp-server` tool definitions, inspect its quality and maintenance score on [Glama](https://glama.ai/mcp/servers/aunatron/8thguard-open), or test it online before installing with [MCP Inspector](https://glama.ai/mcp/inspector).
 
 > **Operating Boundaries:** Everything in this repository is strictly read-only and non-custodial. No wallet connections, no private key custody, no escrow, no fund movement, and no personal data written onchain.
 
