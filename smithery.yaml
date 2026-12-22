@@ -1,0 +1,18 @@
+# Smithery configuration for @8thguard/mcp-server (read-only, zero-dependency stdio MCP server)
+build:
+  dockerfile: packages/mcp-server/Dockerfile
+  dockerBuildPath: packages/mcp-server
+
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties: {}
+    additionalProperties: false
+  commandFunction: |-
+    () => ({
+      command: 'node',
+      args: ['/app/bin.mjs'],
+      env: {}
+    })
+  exampleConfig: {}
