@@ -5,6 +5,22 @@
   "description": "Read-only Ed25519 receipt verification, Base/Celo EvidenceRegistry anchors, and Base USDC terms.",
   "version": "0.2.1",
   "websiteUrl": "https://8thguard.com/verify#agent-receipts",
+  "icons": [
+    {
+      "src": "https://8thguard.com/brand/8thguard-app-icon.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    },
+    {
+      "src": "https://8thguard.com/apple-touch-icon.png",
+      "mimeType": "image/png",
+      "sizes": [
+        "180x180"
+      ]
+    }
+  ],
   "repository": {
     "url": "https://github.com/aunatron/8thguard-open",
     "source": "github",

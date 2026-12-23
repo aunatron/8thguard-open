@@ -1,3 +1,9 @@
+<p>
+  <a href="https://8thguard.com">
+    <img src="https://8thguard.com/brand/8thguard-app-icon.svg" alt="8thGuard" width="48" height="48" />
+  </a>
+</p>
+
 # 8thGuard Open Verification Toolkit
 
 Public extraction of **8thGuard**'s standalone verification packages, read-only multi-chain observation adapters, opaque commitment contract, and synthetic emerging-market benchmark Field Notes, built and actively maintained by **Aunatron Systems Limited**.
@@ -6,10 +12,12 @@ Public extraction of **8thGuard**'s standalone verification packages, read-only 
 * **Live Browser Verifier:** https://8thguard.com/verify#agent-receipts
 * **Academy & Field Notes:** https://academy.8thguard.com/commons
 * **Glama MCP Server Directory:** https://glama.ai/mcp/servers/aunatron/8thguard-open
+* **mcpservers.org Listing:** https://mcpservers.org/servers/aunatron/8thguard-open
 * **Code License:** Apache License 2.0 (`LICENSE`)
 * **Benchmark & Field Note Data License:** CC-BY-4.0 (`DATA_LICENSE`)
 
 [![8thGuard MCP server](https://glama.ai/mcp/servers/aunatron/8thguard-open/badges/score.svg)](https://glama.ai/mcp/servers/aunatron/8thguard-open)
+[![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/aunatron/8thguard-open)
 
 You can browse the `@8thguard/mcp-server` tool definitions, inspect its quality and maintenance score on [Glama](https://glama.ai/mcp/servers/aunatron/8thguard-open), or test it online before installing with [MCP Inspector](https://glama.ai/mcp/inspector).
 
