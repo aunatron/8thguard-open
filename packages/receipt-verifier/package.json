@@ -16,7 +16,9 @@
     "index.mjs",
     "cli.mjs",
     "vectors/",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=20"

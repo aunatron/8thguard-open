@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createMcpServer, TOOL_DEFINITIONS, VERIFIED_REGISTRIES } from './lib/mcp-core/server.mjs';
 
 export const PROVIDER_NAME = 'eighthguard';
-export const PROVIDER_VERSION = '0.1.0';
+export const PROVIDER_VERSION = '0.1.1';
 export { VERIFIED_REGISTRIES };
 
 function tryResolveZod(explicitZod) {
@@ -140,6 +140,15 @@ function buildSchemas(z) {
 
       getWatchUsdcPricing: z.object({}).strict(),
 
+      verifyPublicReport: z
+        .object({
+          report_id: z
+            .string()
+            .min(17)
+            .describe('Exact 8thGuard report ID as printed on the report, for example 8G-W-2026-00001-K.'),
+        })
+        .strict(),
+
       decodeErc8021Suffix: z
         .object({
           calldata: z
@@ -200,6 +209,10 @@ function buildSchemas(z) {
     getWatchUsdcPricing: makeFallbackSchema('getWatchUsdcPricing', byTool.get_watch_usdc_pricing, (input) => {
       if (input === undefined || input === null) return {};
       return requirePlainObject(input, 'arguments');
+    }),
+    verifyPublicReport: makeFallbackSchema('verifyPublicReport', byTool.verify_public_report, (input) => {
+      const obj = requirePlainObject(input, 'arguments');
+      return { report_id: requireString(obj.report_id, 'report_id') };
     }),
     decodeErc8021Suffix: makeFallbackSchema('decodeErc8021Suffix', byTool.decode_erc8021_suffix, (input) => {
       const obj = requirePlainObject(input, 'arguments');
@@ -288,6 +301,13 @@ export class EighthGuardActionProvider {
           'Read-only lookup of live 8thGuard Watch self-serve Base Mainnet USDC check pricing (0.80 USDC Quick Agent Check) and current service terms hash before requesting a check invoice.',
         schema: schemas.getWatchUsdcPricing,
         invoke: wrap(schemas.getWatchUsdcPricing, () => core.runTool('get_watch_usdc_pricing', {})),
+      },
+      {
+        name: 'eighthguard_verify_public_report',
+        description:
+          'Read-only lookup of one 8thGuard report ID at api.8thguard.com. Returns published issuance metadata and status, or unknown when the service cannot be read. Never confirms report contents or subject safety.',
+        schema: schemas.verifyPublicReport,
+        invoke: wrap(schemas.verifyPublicReport, (args) => core.runTool('verify_public_report', args)),
       },
       {
         name: 'eighthguard_decode_erc8021_suffix',

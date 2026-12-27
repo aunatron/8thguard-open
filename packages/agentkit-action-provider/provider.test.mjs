@@ -8,6 +8,7 @@ import {
   eighthguardActionProvider,
   EighthGuardActionProvider,
   PROVIDER_NAME,
+  PROVIDER_VERSION,
 } from './index.mjs';
 import {
   canonical as upstreamCanonical,
@@ -76,7 +77,7 @@ test('ActionProvider contract matches Coinbase AgentKit expectations without tou
     },
   );
   const actions = provider.getActions(poisonedWallet);
-  assert.equal(actions.length, 6);
+  assert.equal(actions.length, 7);
   const names = actions.map((a) => a.name);
   assert.deepEqual(names, [
     'eighthguard_verify_agent_receipt',
@@ -84,6 +85,7 @@ test('ActionProvider contract matches Coinbase AgentKit expectations without tou
     'eighthguard_verify_onchain_anchor',
     'eighthguard_hash_evidence_envelope',
     'eighthguard_get_watch_usdc_pricing',
+    'eighthguard_verify_public_report',
     'eighthguard_decode_erc8021_suffix',
   ]);
   for (const action of actions) {
@@ -249,9 +251,30 @@ test('custom Zod-like builder option integrates cleanly for AgentKit v3/v4 hosts
   };
   const provider = eighthguardActionProvider({ z: fakeZod });
   const actions = provider.getActions();
-  assert.equal(actions.length, 6);
-  assert.equal(recorded.length, 6);
+  assert.equal(actions.length, 7);
+  assert.equal(recorded.length, 7);
   assert.equal(actions[0].schema.kind, 'object');
+});
+
+test('public report action validates the ID, returns JSON and fails closed', async () => {
+  const id = '8G-W-2026-00001-K';
+  const report = { id, product: 'watch', issued_at: '2026-12-01T10:00:00Z', hash: 'a'.repeat(64), status: 'issued' };
+  const urls = [];
+  const action = (fetchImpl) => eighthguardActionProvider({ fetchImpl }).getActions()
+    .find((a) => a.name === 'eighthguard_verify_public_report');
+  const ok = action(async (url) => { urls.push(url); return Response.json(report); });
+  assert.equal(JSON.parse(await ok.invoke({ report_id: id })).status, 'issued');
+  await assert.rejects(ok.invoke({ report_id: id + '/../x' }));
+  await assert.rejects(ok.invoke({}));
+  assert.deepEqual(urls, ['https://api.8thguard.com/v1/verify/' + id]);
+  const offline = action(async () => { throw new Error('offline'); });
+  assert.equal(JSON.parse(await offline.invoke({ report_id: id })).status, 'unknown');
+});
+
+test('provider version matches its package manifest', () => {
+  const manifest = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.version, '0.1.1');
+  assert.equal(PROVIDER_VERSION, manifest.version);
 });
 
 test('embedded verification core stays byte-for-byte identical to reviewed mcp-server and receipt-verifier', () => {

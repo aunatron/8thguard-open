@@ -7,6 +7,10 @@ on:
         description: "Publish @8thguard/receipt-verifier and @8thguard/mcp-server to npm"
         type: boolean
         default: false
+      publish_npm_agentkit:
+        description: "Publish @8thguard/agentkit-action-provider to npm"
+        type: boolean
+        default: false
       publish_pypi:
         description: "Publish eighthguard-network-evidence to PyPI"
         type: boolean
@@ -36,6 +40,8 @@ jobs:
         run: |
           (cd packages/receipt-verifier && node --test verifier.test.mjs && npm pack --dry-run)
           (cd packages/mcp-server && node --test mcp.test.mjs && npm pack --dry-run)
+          (cd packages/agentkit-action-provider && node --test provider.test.mjs && npm pack --dry-run)
+          (cd examples/agent-base-usdc && node --test flow.test.mjs)
       - name: Test and build Python wheel and sdist
         working-directory: packages/network-evidence
         run: |
@@ -44,12 +50,32 @@ jobs:
           pytest tests
           python -m build
       - name: Publish Node packages to npm (when enabled)
-        if: ${{ inputs.publish_npm }}
+        if: ${{ inputs.publish_npm || inputs.publish_npm_agentkit }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          PUBLISH_CORE: ${{ inputs.publish_npm }}
+          PUBLISH_AGENTKIT: ${{ inputs.publish_npm_agentkit }}
         run: |
-          (cd packages/receipt-verifier && npm publish --access public)
-          (cd packages/mcp-server && npm publish --access public)
+          publish_if_new() {
+            cd "packages/$1"
+            name=$(node -p "require('./package.json').name")
+            version=$(node -p "require('./package.json').version")
+            # A failed lookup falls through to publish, and npm refuses a version that already exists.
+            live=$(npm view "$name@$version" version 2>/dev/null || true)
+            if [ "$live" = "$version" ]; then
+              echo "$name@$version is already on npm. Skipping."
+            else
+              npm publish --access public
+            fi
+            cd - > /dev/null
+          }
+          if [ "$PUBLISH_CORE" = "true" ]; then
+            publish_if_new receipt-verifier
+            publish_if_new mcp-server
+          fi
+          if [ "$PUBLISH_AGENTKIT" = "true" ]; then
+            publish_if_new agentkit-action-provider
+          fi
       - name: Publish Python package to PyPI (when enabled)
         if: ${{ inputs.publish_pypi }}
         uses: pypa/gh-action-pypi-publish@release/v1

@@ -3,7 +3,7 @@
   "name": "io.github.aunatron/8thguard",
   "title": "8thGuard Verification MCP Server",
   "description": "Read-only Ed25519 receipt verification, Base/Celo EvidenceRegistry anchors, and Base USDC terms.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "websiteUrl": "https://8thguard.com/verify#agent-receipts",
   "icons": [
     {
@@ -30,7 +30,7 @@
     {
       "registryType": "npm",
       "identifier": "@8thguard/mcp-server",
-      "version": "0.2.1",
+      "version": "0.2.2",
       "transport": {
         "type": "stdio"
       }

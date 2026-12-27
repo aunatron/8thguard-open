@@ -1,0 +1,16 @@
+{
+  "name": "agent-base-usdc-example",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test flow.test.mjs"
+  },
+  "dependencies": {
+    "@8thguard/receipt-verifier": "0.2.1",
+    "viem": "^2.0.0"
+  }
+}

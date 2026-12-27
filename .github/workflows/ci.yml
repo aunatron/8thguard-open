@@ -47,6 +47,9 @@ jobs:
         run: |
           node --test provider.test.mjs
           npm pack --dry-run
+      - name: Run the offline Base USDC agent example tests
+        working-directory: examples/agent-base-usdc
+        run: node --test flow.test.mjs
 
   network-evidence:
     runs-on: ubuntu-latest

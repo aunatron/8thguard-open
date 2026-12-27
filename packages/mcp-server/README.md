@@ -1,6 +1,6 @@
 # @8thguard/mcp-server
 
-Zero-dependency, strictly read-only Model Context Protocol (MCP) server for verifying 8thGuard Enterprise Agent Evidence Receipts (`agent-evidence-receipt.1`) and Watch Advisory Evidence Receipts (`watch-evidence-receipt.1`) with strict schema separation (`Ed25519` + canonical JSON `SHA-256` with duplicate-key rejection), inspecting verified onchain `EvidenceRegistry` commitments on **Celo Mainnet (`42220`)** and **Base Mainnet (`8453`)**, decoding **ERC-8021** Builder Code attribution suffixes, and looking up live Base Mainnet USDC Watch check pricing (`0.80 USDC` `agent_usdc_check` for wallet address and transaction checks).
+Zero-dependency, strictly read-only Model Context Protocol (MCP) server for verifying 8thGuard Enterprise Agent Evidence Receipts (`agent-evidence-receipt.1`) and Watch Advisory Evidence Receipts (`watch-evidence-receipt.1`) with strict schema separation (`Ed25519` + canonical JSON `SHA-256` with duplicate-key rejection), inspecting verified onchain `EvidenceRegistry` commitments on **Celo Mainnet (`42220`)** and **Base Mainnet (`8453`)**, decoding **ERC-8021** Builder Code attribution suffixes, looking up live Base Mainnet USDC Watch check pricing (`0.80 USDC` `agent_usdc_check` for wallet address and transaction checks), and reading the published status of an 8thGuard report ID.
 
 ## Security Boundaries
 - **Read-only and non-custodial:** Never holds wallet keys, never signs transactions, and never moves funds.
@@ -22,6 +22,9 @@ A current or historical match requires a default provider, the pinned registry, 
 6. `verify_onchain_anchor`: Run a read-only `eth_call` (`entries(bytes32)`) against source-verified `EvidenceRegistry.sol` on Celo Mainnet (`0x17ECfb9002d4C1f44FF7Ede4663b7Df10372733E`) or Base Mainnet (`0x17FdB57Bf78074753F896292f1e7f5fFAD8961b4`) with chain ID, runtime bytecode SHA-256, publisher match, digest match, and validity-window classification.
 7. `decode_erc8021_suffix`: Decode ERC-8021 Schema 0 Builder Code attribution suffixes (such as `bc_0em9m1ml`) from calldata.
 8. `get_watch_usdc_pricing`: Read-only lookup of live Base Mainnet USDC self-serve check pricing and current service terms hash.
+9. `verify_public_report`: Read-only lookup of one report ID at `api.8thguard.com`. Returns the published product, issue time, hash and status, or `not_found`. The ID format and check character are validated first. A timeout, rate limit or unexpected response returns `unknown`. The result covers issuance metadata only, not report contents or subject safety.
+
+Tools 1 to 5 and 7 make no network request. Tool 6 uses a public RPC endpoint. Tools 8 and 9 query 8thGuard.
 
 ## Wire Into Any MCP Client (Claude Desktop, Cursor, Antigravity)
 

@@ -281,7 +281,7 @@ test('stdio subprocess bin.mjs responds cleanly to initialize and tools/list', a
   assert.equal(lines.length, 2);
   assert.equal(lines[0].result.serverInfo.name, '@8thguard/mcp-server');
   assert.equal(lines[1].result.tools.length, TOOL_DEFINITIONS.length);
-  assert.equal(TOOL_DEFINITIONS.length, 8);
+  assert.equal(TOOL_DEFINITIONS.length, 9);
 });
 
 test('REC-001..005 & REC-012: MCP tools strictly separate Watch and Agent receipts and reject {"n":-0}', async () => {
@@ -354,7 +354,7 @@ test('REC-001..005 & REC-012: MCP tools strictly separate Watch and Agent receip
   assert.equal(negZero.strict_parse_rejected, true);
 });
 
-test('OSS-001..012: v0.2.1 manifest parity, streaming 65536-byte limit with reader cancellation, and unexpected publisher protection', async () => {
+test('OSS-001..012: manifest parity, streaming 65536-byte limit with reader cancellation, and unexpected publisher protection', async () => {
   const rootManifest = JSON.parse(readFileSync(new URL('../../server.json', import.meta.url), 'utf8'));
   const pkgManifest = JSON.parse(readFileSync(new URL('./server.json', import.meta.url), 'utf8'));
   const mcpPkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
@@ -362,13 +362,15 @@ test('OSS-001..012: v0.2.1 manifest parity, streaming 65536-byte limit with read
   const workflowYml = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
 
   // OSS-001 & OSS-002: Metadata parity across root server.json, package server.json, package.json, SERVER_INFO, and release.yml
-  assert.equal(rootManifest.version, '0.2.1');
-  assert.equal(rootManifest.packages[0].version, '0.2.1');
-  assert.equal(pkgManifest.version, '0.2.1');
-  assert.equal(pkgManifest.packages[0].version, '0.2.1');
-  assert.equal(mcpPkg.version, '0.2.1');
+  assert.equal(rootManifest.version, '0.2.2');
+  assert.equal(rootManifest.packages[0].version, '0.2.2');
+  assert.equal(pkgManifest.version, '0.2.2');
+  assert.equal(pkgManifest.packages[0].version, '0.2.2');
+  assert.equal(mcpPkg.version, '0.2.2');
+  assert.equal(SERVER_INFO.version, '0.2.2');
+  assert.equal(rootManifest.icons.length, 2);
+  // Each package is released on its own schedule.
   assert.equal(verifierPkg.version, '0.2.1');
-  assert.equal(SERVER_INFO.version, '0.2.1');
   assert.ok(workflowYml.includes('./mcp-publisher publish'));
 
   // OSS-004: Exact 65,536-byte response succeeds
@@ -558,8 +560,8 @@ test('OSS2-008/009/012 manifests and embedded verifier match the reviewed packag
   const registry = JSON.parse(file('./server.json'));
   assert.deepEqual(registry, JSON.parse(file('../../server.json')));
   for (const v of [registry.version, registry.packages[0].version, SERVER_INFO.version,
-    JSON.parse(file('./package.json')).version, JSON.parse(file('../receipt-verifier/package.json')).version]) {
-    assert.equal(v, '0.2.1');
+    JSON.parse(file('./package.json')).version]) {
+    assert.equal(v, '0.2.2');
   }
   assert.equal(file('./lib/receipt.mjs'), file('../receipt-verifier/index.mjs'));
 });
@@ -567,15 +569,125 @@ test('OSS2-008/009/012 manifests and embedded verifier match the reviewed packag
 test('DOC5-001 root instructions identify the candidate and supported CLI and MCP names', () => {
   const read = path => readFileSync(new URL(path, import.meta.url), 'utf8');
   const docs = read('../../README.md');
-  const version = JSON.parse(read('../../server.json')).version;
-  assert.ok(docs.includes('v' + version + '` source candidate'));
-  assert.ok(docs.includes('@8thguard/receipt-verifier@' + version));
-  assert.ok(docs.includes('@8thguard/mcp-server@' + version));
-  assert.ok(docs.includes('eighthguard-network-evidence==' + version));
-  for (const name of ['verify_watch_receipt', 'verify_watch_receipt_json', 'hash_evidence_envelope']) {
+  const npmVersion = name => JSON.parse(read('../' + name + '/package.json')).version;
+  assert.ok(docs.includes('v' + JSON.parse(read('../../server.json')).version + '` source candidate'));
+  for (const name of ['receipt-verifier', 'mcp-server', 'agentkit-action-provider']) {
+    const pins = [...docs.matchAll(new RegExp('@8thguard/' + name + '@(\\d+\\.\\d+\\.\\d+)', 'g'))].map(m => m[1]);
+    assert.ok(pins.length > 0, name + ' is pinned in the README');
+    assert.deepEqual([...new Set(pins)], [npmVersion(name)]);
+  }
+  const python = /^version = "([^"]+)"/m.exec(read('../network-evidence/pyproject.toml'))[1];
+  assert.ok(docs.includes('eighthguard-network-evidence==' + python));
+  for (const name of ['verify_watch_receipt', 'verify_watch_receipt_json', 'hash_evidence_envelope', 'verify_public_report']) {
     assert.ok(TOOL_DEFINITIONS.some(t => t.name === name) && docs.includes(name));
   }
   for (const flag of ['--watch', '--agent']) {
     assert.ok(docs.includes(flag) && read('../receipt-verifier/cli.mjs').includes(flag));
   }
+});
+
+const REPORT_ID = '8G-W-2026-00001-K';
+const REPORT = { id: REPORT_ID, product: 'watch', issued_at: '2026-12-01T10:00:00Z', hash: 'a'.repeat(64), status: 'issued', pdf_sha256: 'b'.repeat(64) };
+const lookup = (fetchImpl, report_id = REPORT_ID, options = {}) =>
+  createMcpServer({ fetchImpl, ...options }).runTool('verify_public_report', { report_id });
+
+test('verify_public_report reads one exact public report', async () => {
+  const calls = [];
+  const out = await lookup(async (url, init) => { calls.push([url, init]); return Response.json({ ...REPORT, extra: 'ignored' }); });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'https://api.8thguard.com/v1/verify/' + REPORT_ID);
+  assert.equal(calls[0][1].method, 'GET');
+  assert.equal(calls[0][1].redirect, 'error');
+  assert.deepEqual(Object.keys(calls[0][1].headers), ['Accept']);
+  assert.equal(out.fetched, true);
+  assert.equal(out.status, 'issued');
+  assert.equal(out.hash, REPORT.hash);
+  assert.equal('extra' in out, false);
+  for (const status of ['withdrawn', 'expired']) {
+    assert.equal((await lookup(async () => Response.json({ ...REPORT, status }))).status, status);
+  }
+});
+
+test('verify_public_report rejects any inexact ID before a request', async () => {
+  let calls = 0;
+  const fetchImpl = async () => { calls += 1; return Response.json(REPORT); };
+  for (const bad of ['', '8G-W-2026-00001-J', '8g-w-2026-00001-k', ' ' + REPORT_ID, REPORT_ID + '\n', REPORT_ID + '/../../check',
+    REPORT_ID + '?x=1', REPORT_ID + '%2f', '../' + REPORT_ID, '8G-X-2026-00001-K', '8G-W-1926-00001-K', null, 7, [REPORT_ID], { toString: () => REPORT_ID }]) {
+    await assert.rejects(async () => lookup(fetchImpl, bad), /report_id must be an exact/);
+  }
+  assert.equal(calls, 0);
+});
+
+test('verify_public_report separates not found from every unreadable answer', async () => {
+  const missing = await lookup(async () => Response.json({ detail: 'report not found' }, { status: 404 }));
+  assert.equal(missing.fetched, true);
+  assert.equal(missing.status, 'not_found');
+  const unreadable = [
+    async () => Response.json({ detail: 'Not Found' }, { status: 404 }),
+    async () => new Response('<html>', { status: 404 }),
+    async () => Response.json({}, { status: 429 }),
+    async () => Response.json({}, { status: 503 }),
+    async () => new Response('{bad'),
+    async () => Response.json([]),
+    async () => Response.json({ ...REPORT, id: '8G-W-2026-00002-I' }),
+    async () => Response.json({ ...REPORT, product: 'ready' }),
+    async () => Response.json({ ...REPORT, status: 'approved' }),
+    async () => Response.json({ ...REPORT, hash: 'short' }),
+    async () => Response.json({ ...REPORT, issued_at: 'soon' }),
+    async () => { throw new Error('offline'); },
+  ];
+  for (const fetchImpl of unreadable) {
+    const out = await lookup(fetchImpl);
+    assert.equal(out.fetched, false);
+    assert.equal(out.status, 'unknown');
+  }
+});
+
+test('verify_public_report cancels an oversized response and times out', async () => {
+  let cancelled = false;
+  let pulls = 0;
+  const big = await lookup(async () => new Response(new ReadableStream({
+    pull(controller) { pulls += 1; controller.enqueue(new Uint8Array(40000).fill(0x61)); },
+    cancel() { cancelled = true; },
+  })));
+  assert.equal(big.status, 'unknown');
+  assert.match(big.error, /65536-byte limit/);
+  assert.equal(cancelled, true);
+  assert.ok(pulls <= 4);
+  const slow = await lookup((_url, { signal }) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }), REPORT_ID, { timeoutMs: 10 });
+  assert.equal(slow.status, 'unknown');
+  assert.equal(slow.error, 'Report lookup timed out');
+});
+
+test('offline verifiers make no request and carry no promotional text', async () => {
+  const server = createMcpServer({ fetchImpl: async () => { throw new Error('offline tools must not fetch'); } });
+  const outputs = [await server.runTool('hash_evidence_envelope', { envelope: { a: 1 } })];
+  for (const name of ['verify_agent_receipt_json', 'verify_watch_receipt_json']) {
+    outputs.push(await server.runTool(name, { raw_json: '{}', trusted_keys: {} }));
+  }
+  assert.doesNotMatch(JSON.stringify(outputs), /upgrade|pricing|buy|subscribe|https?:/i);
+  for (const tool of TOOL_DEFINITIONS.filter(t => /^verify_(agent|watch)_receipt|^hash_/.test(t.name))) {
+    assert.doesNotMatch(tool.description, /upgrade|pricing|buy|subscribe|USDC/i);
+  }
+  assert.equal(TOOL_DEFINITIONS.some(t => t.name.includes('detect')), false);
+});
+
+test('every npm package ships the root LICENSE and NOTICE', () => {
+  const read = path => readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  for (const name of ['receipt-verifier', 'mcp-server', 'agentkit-action-provider']) {
+    const files = JSON.parse(read('../' + name + '/package.json')).files;
+    for (const file of ['LICENSE', 'NOTICE']) {
+      assert.ok(files.includes(file));
+      assert.equal(read('../' + name + '/' + file), read('../../' + file));
+    }
+  }
+});
+
+test('npm release steps skip live versions and publish each package on its own input', () => {
+  const workflow = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8');
+  assert.equal(workflow.match(/npm publish/g).length, 1);
+  assert.ok(workflow.includes('npm view "$name@$version" version'));
+  assert.ok(workflow.includes('publish_npm_agentkit'));
 });
