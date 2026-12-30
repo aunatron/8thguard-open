@@ -14,13 +14,17 @@ import { decodeBuilderCodeSuffix } from './lib/erc8021.mjs';
 
 export const SERVER_INFO = {
   name: '@8thguard/mcp-server',
-  version: '0.2.1',
+  version: '0.2.2',
 };
 
 const SUPPORTED_PROTOCOLS = ['2025-03-26', '2024-11-05'];
 const ENTRIES_SELECTOR = '0x267b6922'; // keccak256("entries(bytes32)")[0:4]
 const STATUS_LABELS = ['Missing', 'Active', 'Withdrawn', 'Superseded'];
 const WATCH_BASE_USDC_ENDPOINT = 'https://8thguard.com/api/payments/base-usdc';
+const PUBLIC_REPORT_ENDPOINT = 'https://api.8thguard.com/v1/verify/';
+const REPORT_ID_PATTERN = /^8G-([WRAS])-20[0-9]{2}-[0-9]{5}-[0-9A-Z]$/;
+const REPORT_ID_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const REPORT_PRODUCTS = { W: 'watch', R: 'ready', A: 'academy' };
 const MAX_JSON_RESPONSE_BYTES = 65536;
 const PINNED_PUBLISHER = '0xdd087033a869249eac276567768977da91608d2f';
 const PINNED_RUNTIME_SHA256 = 'fd8a21316a8a14052e0cafc5589496eddbb8938b735e0d7029d17037eb868bd1';
@@ -293,7 +297,72 @@ export const TOOL_DEFINITIONS = [
       properties: {},
     },
   },
+  {
+    name: 'verify_public_report',
+    description:
+      'Read-only lookup of one 8thGuard report ID at api.8thguard.com. Returns the published product, issue time, SHA-256 hash and status (issued, withdrawn, expired, sample or not_found). Returns unknown when the service cannot be read. Confirms issuance metadata only, never report contents or subject safety.',
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    inputSchema: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['report_id'],
+      properties: {
+        report_id: {
+          type: 'string',
+          pattern: '^8G-[WRAS]-20[0-9]{2}-[0-9]{5}-[0-9A-Z]$',
+          description: 'Exact report ID as printed on the report, for example 8G-W-2026-00001-K. The last character is a check character.',
+        },
+      },
+    },
+  },
 ];
+
+/** Luhn mod 36 check character, so a mistyped ID is rejected before any request is made. */
+function reportCheckCharacter(body) {
+  let total = 0;
+  let factor = 2;
+  for (const character of body.replaceAll('-', '').split('').reverse()) {
+    const value = REPORT_ID_ALPHABET.indexOf(character) * factor;
+    total += Math.floor(value / 36) + (value % 36);
+    factor = factor === 2 ? 1 : 2;
+  }
+  return REPORT_ID_ALPHABET[(36 - (total % 36)) % 36];
+}
+
+function validateReportId(value) {
+  if (typeof value !== 'string' || !REPORT_ID_PATTERN.test(value) || reportCheckCharacter(value.slice(0, -2)) !== value.at(-1)) {
+    throw new Error('report_id must be an exact 8thGuard report ID with a valid check character');
+  }
+  return value;
+}
+
+/** Accept only the documented response shape for the requested ID. Anything else is unknown. */
+function readPublicReport(data, reportId) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Unexpected report response');
+  const letter = reportId[3];
+  if (letter === 'S') {
+    if (data.status !== 'sample') throw new Error('Unexpected report response');
+    return { status: 'sample' };
+  }
+  const optionalHash = data.pdf_sha256 === undefined || data.pdf_sha256 === null;
+  if (
+    data.id !== reportId ||
+    data.product !== REPORT_PRODUCTS[letter] ||
+    !['issued', 'withdrawn', 'expired'].includes(data.status) ||
+    typeof data.hash !== 'string' || !/^[0-9a-f]{64}$/.test(data.hash) ||
+    typeof data.issued_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(data.issued_at) || Number.isNaN(Date.parse(data.issued_at)) ||
+    !(optionalHash || (typeof data.pdf_sha256 === 'string' && /^[0-9a-f]{64}$/.test(data.pdf_sha256)))
+  ) {
+    throw new Error('Unexpected report response');
+  }
+  return {
+    status: data.status,
+    product: data.product,
+    issued_at: data.issued_at,
+    hash: data.hash,
+    ...(optionalHash ? {} : { pdf_sha256: data.pdf_sha256 }),
+  };
+}
 
 function isPrivateOrDisallowedHost(hostname) {
   const h = hostname.toLowerCase().replace(/^\[|\]$/g, '');
@@ -505,6 +574,45 @@ export function createMcpServer({ fetchImpl = globalThis.fetch, now = () => new 
           status: 'unknown',
           error: err.name === 'AbortError' ? 'Pricing request timed out' : err.message,
           boundary_note: 'Endpoint unreachable; availability and current service terms remain explicitly unknown.',
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    if (name === 'verify_public_report') {
+      const reportId = validateReportId(input.report_id);
+      const endpoint = PUBLIC_REPORT_ENDPOINT + reportId;
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const boundary =
+        'Confirms published issuance metadata only. It does not check report contents, transaction authority or subject safety.';
+      try {
+        const resp = await fetchImpl(endpoint, {
+          method: 'GET',
+          redirect: 'error',
+          headers: { Accept: 'application/json' },
+          signal: controller.signal,
+        });
+        if (!resp.ok && resp.status !== 404) {
+          await resp.body?.cancel().catch(() => {});
+          throw new Error(`HTTP ${resp.status}`);
+        }
+        const data = await readBoundedJson(resp);
+        if (resp.status === 404) {
+          // A proxy or a changed route can also answer 404. Only the service's own answer counts.
+          if (data?.detail !== 'report not found') throw new Error('HTTP 404');
+          return { report_id: reportId, endpoint, fetched: true, status: 'not_found', boundary_note: boundary };
+        }
+        return { report_id: reportId, endpoint, fetched: true, ...readPublicReport(data, reportId), boundary_note: boundary };
+      } catch (err) {
+        return {
+          report_id: reportId,
+          endpoint,
+          fetched: false,
+          status: 'unknown',
+          error: err.name === 'AbortError' ? 'Report lookup timed out' : err.message,
+          boundary_note: 'The report service could not be read. Report status remains unknown.',
         };
       } finally {
         clearTimeout(timer);

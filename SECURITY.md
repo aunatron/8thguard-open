@@ -6,6 +6,8 @@ Aunatron Systems Limited treats verification integrity and responsible security 
 
 This policy covers the open-source packages in `github.com/aunatron/8thguard-open`:
 * `packages/receipt-verifier`
+* `packages/mcp-server`
+* `packages/agentkit-action-provider`
 * `packages/network-evidence`
 * `contracts/evidence-registry`
 * `benchmarks/`

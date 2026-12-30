@@ -1,6 +1,6 @@
 # @8thguard/agentkit-action-provider
 
-Standalone, Apache-2.0, strictly read-only action provider for [Coinbase AgentKit](https://github.com/coinbase/agentkit). It gives AI agents local Ed25519 verification for 8thGuard Watch and Agent Evidence Receipts, bytecode-pinned `EvidenceRegistry` anchor inspection on Base Mainnet (`8453`) and Celo Mainnet (`42220`), `ERC-8021` suffix decoding, and live Base Mainnet USDC check pricing lookup (`0.80 USDC` Quick Agent Check).
+Standalone, Apache-2.0, strictly read-only action provider for [Coinbase AgentKit](https://github.com/coinbase/agentkit). It gives AI agents local Ed25519 verification for 8thGuard Watch and Agent Evidence Receipts, bytecode-pinned `EvidenceRegistry` anchor inspection on Base Mainnet (`8453`) and Celo Mainnet (`42220`), `ERC-8021` suffix decoding, live Base Mainnet USDC check pricing lookup (`0.80 USDC` Quick Agent Check), and public report ID lookup.
 
 ## Operating Boundaries
 
@@ -40,6 +40,7 @@ const actions = agentKit.getActions();
 | `eighthguard_verify_onchain_anchor` | Public HTTPS RPC | Read-only `eth_chainId`, `eth_blockNumber`, bytecode SHA-256 check, and `entries(bytes32)` lookup on Base or Celo. |
 | `eighthguard_hash_evidence_envelope` | None (100% offline) | Deterministic canonical JSON string and SHA-256 envelope hash. |
 | `eighthguard_get_watch_usdc_pricing` | Public HTTPS GET | Read-only lookup of live Base Mainnet USDC check pricing and current service terms hash. |
+| `eighthguard_verify_public_report` | Public HTTPS GET | Read-only lookup of one report ID's published issuance metadata and status. Unreadable answers return `unknown`. |
 | `eighthguard_decode_erc8021_suffix` | None (100% offline) | Decode `ERC-8021` Schema 0 Builder Code attribution suffixes (`bc_0em9m1ml`) from calldata. |
 
 ## Tests

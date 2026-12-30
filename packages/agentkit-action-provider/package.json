@@ -1,7 +1,7 @@
 {
   "name": "@8thguard/agentkit-action-provider",
-  "version": "0.1.0",
-  "description": "Read-only, non-custodial Coinbase AgentKit ActionProvider for offline Ed25519 Watch and Agent Evidence Receipt verification, bytecode-pinned Base and Celo EvidenceRegistry anchor checks, ERC-8021 decoding, and Base USDC check pricing lookup.",
+  "version": "0.1.1",
+  "description": "Read-only, non-custodial Coinbase AgentKit ActionProvider for offline Ed25519 Watch and Agent Evidence Receipt verification, bytecode-pinned Base and Celo EvidenceRegistry anchor checks, ERC-8021 decoding, Base USDC check pricing, and public report ID lookup.",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./index.mjs",
@@ -16,7 +16,9 @@
     "index.mjs",
     "index.d.ts",
     "lib/",
-    "README.md"
+    "README.md",
+    "LICENSE",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=20"

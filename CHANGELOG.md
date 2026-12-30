@@ -2,6 +2,19 @@
 
 All notable changes to the 8thGuard Open Verification Toolkit are documented here.
 
+## [0.2.2] - Unreleased
+
+Versions in this release: `@8thguard/mcp-server` `0.2.2`, `@8thguard/agentkit-action-provider` `0.1.1`. `@8thguard/receipt-verifier` and `eighthguard-network-evidence` stay at `0.2.1`.
+
+### Added
+* `verify_public_report` in `packages/mcp-server` and `eighthguard_verify_public_report` in `packages/agentkit-action-provider`: read-only lookup of one report ID at `api.8thguard.com`, with a strict ID check, a 65,536-byte response limit and `unknown` for every unreadable answer.
+* `docs/agent-base-usdc-flow.md` and `examples/agent-base-usdc`: guide and tested example for one paid Watch check from an agent wallet on Base Mainnet.
+* `NOTICE`, and `LICENSE` and `NOTICE` inside the three npm packages. The published `receipt-verifier@0.2.1` tarball predates this change. Its next version will include both files.
+
+### Changed
+* The npm release step skips versions that are already published. `@8thguard/agentkit-action-provider` has its own release input.
+* The README states which tools contact 8thGuard.
+
 ## [0.1.2] - 2026-12-01
 
 ### Added

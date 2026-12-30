@@ -4,7 +4,7 @@ FROM node:22-alpine
 
 WORKDIR /app
 
-COPY package.json bin.mjs server.mjs server.json README.md ./
+COPY package.json bin.mjs server.mjs server.json README.md LICENSE NOTICE ./
 COPY lib/ ./lib/
 
 USER node
